@@ -15,9 +15,15 @@
 ## Reproducible evaluation
 
 ```sh
-.venv/bin/python infra/verify_lab.py --output artifacts/payment-recovery.json
+.venv/bin/python -m infra.verify_lab --output artifacts/payment-recovery.json
+.venv/bin/python -m infra.verify_faults --output artifacts/chaos-experiments.json
+.venv/bin/python -m infra.benchmark_search artifacts/search-benchmark.json
 .venv/bin/python -m kubepilot.evaluation artifacts/ocr-evaluation
 ```
+
+The recovery and OCR evaluation commands accept `--record-db sqlite:///artifacts/live.sqlite3` to publish measured outputs into Performance Reports when the server uses the same database. The search benchmark samples peak Python allocations per algorithm in an isolated process. Its durations include tracing overhead.
+
+The Chaos screen includes payment, Redis, and combined outages plus dedicated workers for invalid configuration, CPU overload, memory pressure, a bounded storefront traffic spike, and insufficient scheduling capacity. The workers are normally scaled to zero. CPU and memory pressure stop after 60 seconds, and the traffic worker issues at most 60 serial catalog requests to the local gateway. The scheduling test requests 16 CPUs. The observed Docker-backed node exposes eight allocatable CPUs, so the pod remains pending.
 
 The payment comparison uses two bounded runs of the same scale-to-zero outage. The native arm observes the Kubernetes controller for an eight-second window before scheduled KubePilot cleanup restores the declared baseline. The KubePilot arm uses explicit approval and readiness verification. Timings include polling and scheduling latency. The native run cannot measure spontaneous time to recovery when the desired count is zero.
 

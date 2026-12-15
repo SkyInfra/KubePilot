@@ -97,3 +97,17 @@ def import_recovery_stop_and_cleanup(recovery, lab):
     resumed = Recovery(recovery.storage, lab)
     assert resumed.stopped
     return not resumed.cleanup(True)["pending"] and lab.replicas == 1
+
+
+def test_fault_worker_only_allows_chaos_and_reestablishes_idle(tmp_path, monkeypatch):
+    monkeypatch.setattr(api.config, "MODE", "manual")
+    lab = FakeLab()
+    lab.replicas = 0
+    recovery = Recovery(Storage(f"sqlite:///{tmp_path / 'workers.sqlite3'}"), lab)
+    with pytest.raises(ValueError):
+        recovery.restore("fault-cpu", True, True)
+    recovery.inject("cpu-overload", True, False, 25)
+    assert recovery.pending()[0]["target"] == "fault-cpu"
+    assert lab.replicas == 1
+    assert recovery.cleanup(True)["pending"] == []
+    assert lab.replicas == 0

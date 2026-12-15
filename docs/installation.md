@@ -18,7 +18,7 @@ kubectl --context kubepilot-lab apply -f infra/lab.json -f infra/rbac.yaml
 kubectl --context kubepilot-lab -n kubepilot-lab wait --for=condition=Available deployment --all --timeout=180s
 ```
 
-The checked-in Kubernetes manifest can be regenerated with `.venv/bin/python infra/generate.py > infra/lab.json`. All deployments use the same small storefront image except Redis. The storefront makes real HTTP requests. Cart operations write through to Redis and payment is a local simulation.
+Five dedicated fault workers start at zero replicas. Set `KUBEPILOT_CPU_WARNING` and `KUBEPILOT_MEMORY_WARNING` before starting the backend to adjust threshold percentages. The checked-in Kubernetes manifest can be regenerated with `.venv/bin/python infra/generate.py > infra/lab.json`. All deployments use the same small storefront image except Redis. The storefront makes real HTTP requests. Cart operations write through to Redis and payment is a local simulation.
 
 ## Listen on localhost
 

@@ -8,6 +8,7 @@ export type Workload = {
   memory: number | null;
   restarts: number;
   reasons: string[];
+  metrics_source?: string | null;
   depends_on: string[];
   pods: { name: string; node: string; phase: string }[];
 };
@@ -104,7 +105,7 @@ export type Recovery = {
   mode: string;
   stopped: boolean;
   audit: Audit[];
-  pending: { target: string; due: number }[];
+  pending: { target: string; due: number; state: string }[];
 };
 export type Placement = {
   placement: number[];

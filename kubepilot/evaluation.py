@@ -80,7 +80,13 @@ def evaluate(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--record-db", help="SQLAlchemy SQLite URL for Performance Reports")
     args = parser.parse_args()
     measured = evaluate(args.output)
     (args.output / "ocr-evaluation.json").write_text(json.dumps(measured, indent=2) + "\n")
-    print(json.dumps({key: result for key, result in measured.items() if key != "fixtures"}))
+    summary = {key: result for key, result in measured.items() if key != "fixtures"}
+    if args.record_db:
+        from .storage import Storage
+
+        Storage(args.record_db).add("evaluation", {**summary, "count": len(measured["fixtures"])})
+    print(json.dumps(summary))

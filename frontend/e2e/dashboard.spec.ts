@@ -118,3 +118,25 @@ test("live chart, topology and recovery dry run", async ({ page }) => {
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("communicates loading and disconnected errors", async ({ page }) => {
+  await page.routeWebSocket("**/api/events", (socket) => socket.close());
+  let releaseSnapshot: () => void = () => {};
+  const requested = new Promise<void>((resolve) => {
+    releaseSnapshot = resolve;
+  });
+  await page.route("**/api/snapshot", async (route) => {
+    await requested;
+    await route.fulfill({
+      status: 503,
+      json: { detail: "Monitoring unavailable" },
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
+  releaseSnapshot();
+  await expect(
+    page.getByRole("alert").getByText("Backend unavailable"),
+  ).toBeVisible();
+  await expect(page.getByText("Monitoring unavailable")).toBeVisible();
+});

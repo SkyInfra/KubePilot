@@ -8,6 +8,8 @@ import {
   SkipForward,
 } from "lucide-react";
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
   Line,
   LineChart,
@@ -200,6 +202,39 @@ export function SearchLab() {
             title="Algorithm comparison"
             description="Equivalent state space and action costs"
           >
+            <div className="chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={query.data}>
+                  <CartesianGrid stroke="var(--border)" vertical={false} />
+                  <XAxis
+                    dataKey="algorithm"
+                    tick={{ fill: "var(--secondary)", fontSize: 11 }}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fill: "var(--secondary)", fontSize: 11 }}
+                  />
+                  <ChartTooltip
+                    contentStyle={{
+                      background: "var(--surface)",
+                      borderColor: "var(--border)",
+                    }}
+                  />
+                  <Bar
+                    name="Explored states"
+                    dataKey="explored"
+                    fill="var(--orange)"
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    name="Generated states"
+                    dataKey="generated"
+                    fill="var(--blue)"
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
             <Table
               headings={[
                 "Algorithm",

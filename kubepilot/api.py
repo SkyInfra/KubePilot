@@ -19,6 +19,7 @@ from infra.generate import DEPENDENCIES
 from . import config
 from .agents import Operations
 from .kube import Kubernetes
+from .recovery import EXPERIMENTS
 from .search import dependencies
 from .storage import Storage
 
@@ -161,7 +162,7 @@ class RecoveryInput(BaseModel):
 
 
 class ExperimentInput(BaseModel):
-    experiment: Literal["payment-outage", "redis-outage", "multiple-outages"]
+    experiment: str = Field(max_length=40)
     approved: bool = False
     dry_run: bool = True
     duration: int = Field(default=45, ge=10, le=90)
@@ -201,6 +202,8 @@ def stop(payload: ControlInput, request: Request):
 
 @app.post("/api/chaos")
 def chaos(payload: ExperimentInput, request: Request):
+    if payload.experiment not in EXPERIMENTS:
+        raise HTTPException(422, "Unknown lab experiment.")
     return mutation(
         operations(request).recovery.inject,
         payload.experiment,
@@ -242,7 +245,16 @@ def reports(request: Request):
     store = operations(request).store
     return {
         kind: store.recent(kind, 60)
-        for kind in ("metric", "incident", "audit", "search", "optimization", "ocr")
+        for kind in (
+            "metric",
+            "incident",
+            "audit",
+            "search",
+            "optimization",
+            "ocr",
+            "baseline",
+            "evaluation",
+        )
     }
 
 

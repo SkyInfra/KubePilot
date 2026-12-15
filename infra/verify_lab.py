@@ -74,10 +74,14 @@ def run(use_recovery, duration=20):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", type=Path, required=True)
+    cli.add_argument("--record-db", help="SQLAlchemy SQLite URL for Performance Reports")
     args = cli.parse_args()
     baseline = run(False)
     recovery = run(True, duration=45)
-    args.output.write_text(
-        json.dumps({"native_baseline": baseline, "kubepilot": recovery}, indent=2) + "\n"
-    )
+    result = {"native_baseline": baseline, "kubepilot": recovery}
+    args.output.write_text(json.dumps(result, indent=2) + "\n")
+    if args.record_db:
+        from kubepilot.storage import Storage
+
+        Storage(args.record_db).add("baseline", result)
     print(args.output)

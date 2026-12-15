@@ -14,6 +14,71 @@ DEPENDENCIES = {
     "traffic": ["gateway"],
 }
 
+FAULT_WORKLOADS = {
+    "invalid-configuration": "fault-config",
+    "cpu-overload": "fault-cpu",
+    "memory-pressure": "fault-memory",
+    "traffic-spike": "fault-traffic",
+    "insufficient-capacity": "fault-capacity",
+}
+
+
+def fault_deployment(name):
+    labels = {"app": name, "kubepilot.io/lab": "true", "kubepilot.io/fault-worker": "true"}
+    cpu = "16" if name == "fault-capacity" else "250m"
+    container = {
+        "name": name,
+        "image": "kubepilot-store:lab",
+        "imagePullPolicy": "Never",
+        "env": [{"name": "ROLE", "value": name}],
+        "resources": {
+            "requests": {"cpu": "16" if name == "fault-capacity" else "30m", "memory": "28Mi"},
+            "limits": {"cpu": cpu, "memory": "96Mi"},
+        },
+        "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}},
+    }
+    if name == "fault-config":
+        container["env"].append(
+            {
+                "name": "REQUIRED_LAB_CONFIG",
+                "valueFrom": {
+                    "configMapKeyRef": {
+                        "name": "absent-kubepilot-fault-config",
+                        "key": "setting",
+                    }
+                },
+            }
+        )
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+            "name": name,
+            "namespace": NAMESPACE,
+            "labels": labels,
+            "annotations": {
+                "kubepilot.io/baseline": "0",
+                "kubepilot.io/depends-on": "gateway" if name == "fault-traffic" else "",
+            },
+        },
+        "spec": {
+            "replicas": 0,
+            "selector": {"matchLabels": labels},
+            "strategy": {"type": "Recreate"},
+            "template": {
+                "metadata": {"labels": labels},
+                "spec": {
+                    "automountServiceAccountToken": False,
+                    "containers": [container],
+                    "securityContext": {
+                        "runAsNonRoot": True,
+                        "seccompProfile": {"type": "RuntimeDefault"},
+                    },
+                },
+            },
+        },
+    }
+
 
 def manifests():
     resources = [{"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": NAMESPACE}}]
@@ -83,6 +148,19 @@ def manifests():
                     "spec": {"selector": labels, "ports": [{"port": port}]},
                 }
             )
+    resources.extend(fault_deployment(name) for name in FAULT_WORKLOADS.values())
+    resources.extend(
+        {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {"name": name, "namespace": NAMESPACE},
+            "spec": {
+                "selector": {"app": name, "kubepilot.io/fault-worker": "true"},
+                "ports": [{"port": 8080}],
+            },
+        }
+        for name in ("fault-cpu", "fault-memory")
+    )
     return {"apiVersion": "v1", "kind": "List", "items": resources}
 
 

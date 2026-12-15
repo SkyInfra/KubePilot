@@ -18,10 +18,10 @@ Once dependencies are installed, start the dashboard with `npm --prefix frontend
 | --- | --- |
 | Infrastructure discovery, monitoring, topology, incident analysis | Running against the dedicated Kubernetes namespace with Metrics Server and gateway counters |
 | Classical search, impact traversal, expert reasoning, Prolog, CSP, optimization | Executable algorithms and recorded traces |
-| Recovery and chaos lab | Labeled payment and Redis deployments; bounded single and combined replica outages; dry runs, approval, cleanup, audit, readiness verification |
+| Recovery and chaos lab | Labeled payment and Redis recovery and eight bounded lab scenarios, with dry runs, approval, cleanup, audit, and readiness verification |
 | Visual diagnostics | Real Tesseract OCR with image preprocessing, word boxes, confidence, best-effort redaction, and rule-based classification |
 | Dashboard and reports | Ten screens, recent SQLite observations, measured experiment data, CSV and JSON exports |
-| Pending | Additional chaos scenarios and recovery action types, Prometheus, broader OCR evaluation, and the remaining items in the development record |
+| Pending | Additional recovery action types and broader live capacity constraints, Prometheus, broader OCR evaluation, and the remaining items in the development record |
 
 See [development status](DEVELOPMENT_STATUS.md) for milestone evidence and remaining requirements, [architecture](docs/architecture.md) for the operating model, and [experiments and lab coverage](docs/experiments.md) for the demonstration.
 

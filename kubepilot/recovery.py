@@ -4,12 +4,15 @@ from datetime import UTC, datetime
 from threading import Lock
 from time import monotonic, sleep, time
 
+from infra.generate import FAULT_WORKLOADS
+
 from . import config
 
 EXPERIMENTS = {
     "payment-outage": ("payment",),
     "redis-outage": ("redis",),
     "multiple-outages": ("payment", "redis"),
+    **{experiment: (worker,) for experiment, worker in FAULT_WORKLOADS.items()},
 }
 
 
@@ -37,17 +40,18 @@ class Recovery:
             mode=self.mode,
             stopped=self.stopped,
             audit=self.storage.recent("audit", 40),
-            pending=self.pending(),
+            pending=self.pending(include_failed=True),
         )
 
-    def pending(self):
+    def pending(self, include_failed=False):
         latest = {}
         for record in self.storage.recent("chaos", 100):
             latest.setdefault(record["target"], record)
-        return [record for record in latest.values() if record["state"] == "pending"]
+        states = {"pending", "cleanup required"} if include_failed else {"pending"}
+        return [record for record in latest.values() if record["state"] in states]
 
     def authorize(self, target, approved, dry_run, automatic=False):
-        if self.kube is None or target not in config.TARGETS:
+        if self.kube is None or target not in config.BASELINES:
             raise ValueError("A connected lab and authorized workload are required.")
         if not dry_run and (
             self.stopped
@@ -104,6 +108,8 @@ class Recovery:
 
     def restore(self, target, approved, dry_run, automatic=False):
         with self.lock:
+            if target not in config.TARGETS:
+                raise ValueError("A recovery plan requires an authorized storefront workload.")
             self.authorize(target, approved, dry_run, automatic)
             if not dry_run:
                 recent = [
@@ -135,9 +141,10 @@ class Recovery:
         with self.lock:
             for target in targets:
                 self.authorize(target, approved, dry_run)
-                if any(row["target"] == target for row in self.pending()):
+                if any(row["target"] == target for row in self.pending(include_failed=True)):
                     raise ValueError("Wait for the current experiment to restore.")
-                self.patch(target, 1, 0, "chaos-preview", True)
+                baseline = config.BASELINES[target]
+                self.patch(target, baseline, 1 - baseline, "chaos-preview", True)
             if not dry_run:
                 for target in targets:
                     # Persist the cleanup deadline before any mutation.
@@ -145,26 +152,30 @@ class Recovery:
                         "chaos",
                         dict(target=target, state="pending", due=time() + duration, attempts=0),
                     )
-                    self.patch(target, 1, 0, "chaos", False)
+                    baseline = config.BASELINES[target]
+                    self.patch(target, baseline, 1 - baseline, "chaos", False)
         return dict(
             targets=targets, duration=duration, status="validated" if dry_run else "applied"
         )
 
     def cleanup(self, immediate=False):
+        if self.kube is None:
+            return self.state()
         with self.lock:
-            for row in self.pending():
+            for row in self.pending(include_failed=immediate):
                 if not immediate and row["due"] > time():
                     continue
                 target = row["target"]
+                baseline = config.BASELINES[target]
                 restored = False
                 try:
-                    if not self.kube.ready(target, 1):
+                    if not self.kube.ready(target, baseline):
                         try:
-                            self.patch(target, 0, 1, "cleanup", False)
+                            self.patch(target, 1 - baseline, baseline, "cleanup", False)
                         except ValueError:
                             # A previous attempt may already have restored the desired replicas.
                             pass
-                    restored = self.verify(target, 1, "cleanup")
+                    restored = self.verify(target, baseline, "cleanup")
                 except Exception:
                     self.storage.add(
                         "audit",

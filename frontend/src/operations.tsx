@@ -34,7 +34,7 @@ export function ControlsPage({
   const cache = useQueryClient();
   const [target, setTarget] = useState("payment");
   const [experiment, setExperiment] = useState("payment-outage");
-  const [duration, setDuration] = useState(45);
+  const [duration, setDuration] = useState(70);
   const [confirm, setConfirm] = useState(false);
   const [previewed, setPreviewed] = useState("");
   const key = chaos ? `${experiment}:${duration}` : target;
@@ -89,7 +89,7 @@ export function ControlsPage({
         }
         description={
           chaos
-            ? "Use the dedicated lab to observe a bounded payment or Redis outage."
+            ? "Run a bounded storefront outage, configuration, scheduling, or resource experiment."
             : "Preview and approve a scale-to-baseline action for a labeled lab workload."
         }
         action={
@@ -112,6 +112,15 @@ export function ControlsPage({
                 <option value="redis-outage">Redis outage</option>
                 <option value="multiple-outages">
                   Payment and Redis outages
+                </option>
+                <option value="invalid-configuration">
+                  Invalid workload configuration
+                </option>
+                <option value="cpu-overload">CPU overload</option>
+                <option value="memory-pressure">Memory pressure</option>
+                <option value="traffic-spike">Storefront traffic spike</option>
+                <option value="insufficient-capacity">
+                  Insufficient scheduling capacity
                 </option>
               </select>
               <label>
@@ -221,13 +230,60 @@ export function ControlsPage({
         {chaos &&
           state.data?.pending.map((row) => (
             <div className="padded" key={row.target}>
-              <Badge tone="brand">
-                {row.target} · cleanup scheduled at{" "}
-                {new Date(row.due * 1000).toLocaleTimeString()}
+              <Badge
+                tone={row.state === "cleanup required" ? "critical" : "brand"}
+              >
+                {row.target} ·{" "}
+                {row.state === "cleanup required"
+                  ? "cleanup required"
+                  : `cleanup scheduled at ${new Date(row.due * 1000).toLocaleTimeString()}`}
               </Badge>
             </div>
           ))}
       </Card>
+      {chaos && (
+        <Card
+          title="Experiment observations"
+          description="Live replica readiness and resource evidence"
+        >
+          {state.data?.pending.length ? (
+            <Table
+              headings={[
+                "Workload",
+                "Ready",
+                "CPU",
+                "Memory",
+                "Source",
+                "Evidence",
+              ]}
+              rows={data.workloads
+                .filter(
+                  (row) =>
+                    state.data?.pending.some(
+                      (item) => item.target === row.name,
+                    ) ||
+                    (row.name === "gateway" &&
+                      state.data?.pending.some(
+                        (item) => item.target === "fault-traffic",
+                      )),
+                )
+                .map((row) => [
+                  row.name,
+                  row.ready,
+                  value(row.cpu, " mCPU"),
+                  value(row.memory, " MiB"),
+                  row.metrics_source || "—",
+                  data.incidents
+                    .find((item) => item.target === row.name)
+                    ?.evidence.map(label)
+                    .join(", ") || "—",
+                ])}
+            />
+          ) : (
+            <Empty title="No experiment in progress" />
+          )}
+        </Card>
+      )}
       {!chaos && (
         <div className="dashboard-grid">
           <Card
@@ -473,13 +529,27 @@ export function Diagnostics() {
   );
 }
 
+type Comparison = {
+  seconds_to_detect: number;
+  seconds_until_observed_ready: number;
+  restoration: string;
+};
 type Report = {
+  baseline: { native_baseline: Comparison; kubepilot: Comparison }[];
+  evaluation: {
+    count: number;
+    character_error_rate: number;
+    word_error_rate: number;
+    extraction_precision: number | null;
+    extraction_recall: number;
+  }[];
   metric: { availability: number | null }[];
   audit: Audit[];
   incident: {
     state: string;
     opened: string;
     resolved?: string;
+    seconds_to_detect?: number;
     target: string;
   }[];
   search: { results: Search[] }[];
@@ -505,6 +575,23 @@ export function Reports() {
     );
   const data = query.data;
   const resolved = data.incident.filter((row) => row.resolved);
+  const detected = data.incident.filter(
+    (row) => row.state === "active" && row.seconds_to_detect != null,
+  );
+  const detection = detected.length
+    ? Math.round(
+        (100 *
+          detected.reduce(
+            (total, row) => total + (row.seconds_to_detect ?? 0),
+            0,
+          )) /
+          detected.length,
+      ) / 100
+    : null;
+  const baseline = data.baseline?.[0];
+  const ocrQuality = data.evaluation?.[0];
+  const percent = (ratio: number | null) =>
+    ratio == null ? "—" : `${(ratio * 100).toFixed(1)}%`;
   const average = resolved.length
     ? Math.round(
         resolved.reduce(
@@ -551,8 +638,8 @@ export function Reports() {
         />
         <Metric
           name="Mean time to detect"
-          amount="—"
-          detail="Requires paired failure start and detection observations"
+          amount={value(detection, " s")}
+          detail={`${detected.length} paired outage observations`}
         />
       </div>
       <Card
@@ -631,6 +718,59 @@ export function Reports() {
             />
           ) : (
             <Empty title="No OCR runs recorded" />
+          )}
+        </Card>
+      </div>
+      <div className="dashboard-grid">
+        <Card
+          title="Kubernetes baseline comparison"
+          description="Measured payment outage and restoration"
+        >
+          {baseline ? (
+            <Table
+              headings={["Run", "Detection", "Ready", "Restoration"]}
+              rows={[
+                {
+                  name: "Native observation",
+                  result: baseline.native_baseline,
+                },
+                { name: "KubePilot", result: baseline.kubepilot },
+              ].map(({ name, result }) => [
+                name,
+                value(result.seconds_to_detect, " s"),
+                value(result.seconds_until_observed_ready, " s"),
+                result.restoration,
+              ])}
+            />
+          ) : (
+            <Empty title="No paired recovery benchmark recorded" />
+          )}
+        </Card>
+        <Card
+          title="OCR extraction quality"
+          description="Measured against labeled synthetic terminal screenshots"
+        >
+          {ocrQuality ? (
+            <Table
+              headings={[
+                "Fixtures",
+                "Character error",
+                "Word error",
+                "Precision",
+                "Recall",
+              ]}
+              rows={[
+                [
+                  ocrQuality.count,
+                  percent(ocrQuality.character_error_rate),
+                  percent(ocrQuality.word_error_rate),
+                  percent(ocrQuality.extraction_precision),
+                  percent(ocrQuality.extraction_recall),
+                ],
+              ]}
+            />
+          ) : (
+            <Empty title="No labeled OCR evaluation recorded" />
           )}
         </Card>
       </div>

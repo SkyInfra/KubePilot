@@ -1,6 +1,7 @@
 """In-process agents coordinated by observation and operator events."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from time import perf_counter
 
 from infra.generate import DEPENDENCIES
@@ -97,7 +98,7 @@ class RecoveryExecutionAgent:
 
 class VerificationAgent:
     def summary(self, snapshot):
-        workloads = snapshot["workloads"]
+        workloads = [w for w in snapshot["workloads"] if w["baseline"] > 0]
         cpu = [w["cpu"] for w in workloads if w["cpu"] is not None]
         memory = [w["memory"] for w in workloads if w["memory"] is not None]
         ready = sum(w["ready"] for w in workloads)
@@ -161,7 +162,26 @@ class Operations:
                     opened=self.active.get(key, {}).get("opened", snapshot["at"]), state="active"
                 )
                 if key not in self.active:
+                    start = next(
+                        (
+                            row
+                            for row in self.store.recent("audit", 30)
+                            if row.get("target") == key
+                            and row.get("source") == "chaos"
+                            and row.get("status") == "applied"
+                        ),
+                        None,
+                    )
+                    if start is not None:
+                        seconds = (
+                            datetime.fromisoformat(snapshot["at"])
+                            - datetime.fromisoformat(start["recorded_at"])
+                        ).total_seconds()
+                        if 0 <= seconds <= 90:
+                            incident["seconds_to_detect"] = round(seconds, 3)
                     self.store.add("incident", incident)
+                elif "seconds_to_detect" in self.active[key]:
+                    incident["seconds_to_detect"] = self.active[key]["seconds_to_detect"]
                 current[key] = incident
             for target in self.active.keys() - current.keys():
                 self.store.add(

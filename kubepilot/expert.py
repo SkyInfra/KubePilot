@@ -15,6 +15,24 @@ class Rule:
 
 RULES = (
     Rule(
+        "R7",
+        frozenset({"CreateContainerConfigError"}),
+        "container_configuration_unavailable",
+        "Inspect the workload's configuration references and restore the declared baseline.",
+    ),
+    Rule(
+        "R8",
+        frozenset({"Unschedulable"}),
+        "scheduling_constraints_unmet",
+        "Compare pod requests with allocatable node capacity and review scheduling events.",
+    ),
+    Rule(
+        "R9",
+        frozenset({"traffic_volume_anomaly"}),
+        "elevated_request_volume",
+        "Inspect gateway traffic and compare against recent request counts.",
+    ),
+    Rule(
         "R1",
         frozenset({"CrashLoopBackOff"}),
         "repeated_start_failure",
@@ -114,6 +132,8 @@ def detect(snapshot):
             facts.add("memory_pressure")
         if name == "gateway" and (snapshot.get("traffic_delta") or {}).get("error_rate", 0) >= 10:
             facts.add("traffic_error_anomaly")
+        if name == "gateway" and (snapshot.get("traffic_delta") or {}).get("requests", 0) >= 10:
+            facts.add("traffic_volume_anomaly")
         if facts:
             relevant = facts & {
                 "replica_shortfall",
@@ -124,6 +144,9 @@ def detect(snapshot):
                 "cpu_overload",
                 "memory_pressure",
                 "traffic_error_anomaly",
+                "traffic_volume_anomaly",
+                "CreateContainerConfigError",
+                "Unschedulable",
             }
             if relevant:
                 if name in ("payment", "redis"):

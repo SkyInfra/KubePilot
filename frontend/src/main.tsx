@@ -11,7 +11,6 @@ import {
   ArrowUpRight,
   BookOpen,
   ChartNoAxesCombined,
-  ChevronsUpDown,
   Command as CommandIcon,
   Crosshair,
   FlaskConical,
@@ -193,7 +192,16 @@ function App() {
   };
   return (
     <div className="app">
-      <a className="skip" href="#main-content">
+      <a
+        className="skip"
+        href="#main-content"
+        onClick={(event) => {
+          event.preventDefault();
+          const target = document.getElementById("main-content");
+          target?.focus();
+          target?.scrollIntoView();
+        }}
+      >
         Skip navigation
       </a>
       {menu && (
@@ -219,7 +227,6 @@ function App() {
             <strong>Local Kubernetes</strong>
             <small>kubepilot-lab</small>
           </span>
-          <ChevronsUpDown size={14} aria-hidden="true" />
         </div>
         <nav aria-label="Dashboard screens">
           {["Operations", "Intelligence", "Experiments"].map((group) => (
@@ -277,7 +284,7 @@ function App() {
             <span className="environment">LOCAL</span>
           </div>
         </header>
-        <main id="main-content" className="content">
+        <main id="main-content" className="content" tabIndex={-1}>
           <div className="page-head">
             <div>
               <div className="page-context">

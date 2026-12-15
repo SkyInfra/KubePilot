@@ -31,6 +31,20 @@ class Kubernetes:
         self.core = client.CoreV1Api(kube)
         self.custom = client.CustomObjectsApi(kube)
 
+    def service_metrics(self, name, **call):
+        try:
+            response = self.core.connect_get_namespaced_service_proxy_with_path(
+                name, settings.NAMESPACE, "metrics", _preload_content=False, **call
+            )
+        except ApiException:
+            return None
+        try:
+            return json.loads(response.data)
+        except ValueError:
+            return None
+        finally:
+            response.release_conn()
+
     def snapshot(self):
         ns = settings.NAMESPACE
         call = {"_request_timeout": 4}
@@ -48,19 +62,18 @@ class Kubernetes:
             nodes = self.core.list_node(**call).items
         except ApiException:
             nodes = []
-        try:
-            response = self.core.connect_get_namespaced_service_proxy_with_path(
-                "gateway", ns, "metrics", _preload_content=False, **call
-            )
-            traffic = json.loads(response.data)
-            response.release_conn()
-        except (ApiException, ValueError):
-            traffic = None
+        traffic = self.service_metrics("gateway", **call)
 
         usage = {item["metadata"]["name"]: item["containers"] for item in metrics["items"]}
         workloads = []
         for deployment in deployments:
             name = deployment.metadata.name
+            if (
+                name in settings.BASELINES
+                and settings.BASELINES[name] == 0
+                and not deployment.spec.replicas
+            ):
+                continue
             annotations = deployment.metadata.annotations or {}
             selectors = deployment.spec.selector.match_labels or {}
             related = [
@@ -74,6 +87,9 @@ class Kubernetes:
             reasons = set()
             restarts = 0
             for pod in related:
+                for condition in pod.status.conditions or []:
+                    if condition.type == "PodScheduled" and condition.reason == "Unschedulable":
+                        reasons.add("Unschedulable")
                 for container in pod.status.container_statuses or []:
                     restarts += container.restart_count
                     for state in (container.state, container.last_state):
@@ -97,6 +113,13 @@ class Kubernetes:
                 if measured
                 else None
             )
+            metrics_source = "Kubernetes Metrics API" if measured else None
+            if not measured and name in {"fault-cpu", "fault-memory"}:
+                activity = self.service_metrics(name, _request_timeout=2)
+                if activity:
+                    cpu = activity.get("cpu_mcpu")
+                    memory = activity.get("memory_mib")
+                    metrics_source = "Worker process telemetry"
             replicas = deployment.spec.replicas or 0
             ready = deployment.status.ready_replicas or 0
             wanted = annotations.get("kubepilot.io/baseline", str(replicas))
@@ -136,6 +159,7 @@ class Kubernetes:
                         {"name": p.metadata.name, "phase": p.status.phase, "node": p.spec.node_name}
                         for p in related
                     ],
+                    metrics_source=metrics_source,
                     cpu=cpu,
                     memory=memory,
                     cpu_percent=cpu / cpu_limit * 100 if cpu_limit and cpu is not None else None,
@@ -178,9 +202,17 @@ class Kubernetes:
         )
 
     def scale(self, target: str, expected: int, desired: int, dry_run: bool):
+        for attempt in range(3):
+            try:
+                return self._scale_once(target, expected, desired, dry_run)
+            except ApiException as error:
+                if error.status != 409 or attempt == 2:
+                    raise
+
+    def _scale_once(self, target: str, expected: int, desired: int, dry_run: bool):
         if (
             self.context != settings.NAMESPACE
-            or target not in settings.TARGETS
+            or target not in settings.BASELINES
             or (expected, desired) not in {(0, 1), (1, 0)}
         ):
             raise ValueError("Action outside the lab allowlist.")
@@ -191,14 +223,21 @@ class Kubernetes:
         if (
             deployment.metadata.namespace != ns
             or labels.get("kubepilot.io/lab") != "true"
-            or annotations.get("kubepilot.io/baseline") != "1"
+            or annotations.get("kubepilot.io/baseline") != str(settings.BASELINES[target])
+            or (
+                settings.BASELINES[target] == 0
+                and labels.get("kubepilot.io/fault-worker") != "true"
+            )
         ):
             raise ValueError("Target is missing the required lab identity.")
         if deployment.spec.replicas != expected:
             raise ValueError("Replica count changed. Refresh the plan.")
         if desired:
             containers = deployment.spec.template.spec.containers
-            for resource, multiplier, ceiling in (("cpu", 1000, 250), ("memory", 1, 96 * 1048576)):
+            for resource, multiplier, ceiling in (
+                ("cpu", 1000, 16000 if target == "fault-capacity" else 250),
+                ("memory", 1, 96 * 1048576),
+            ):
                 requested = sum(
                     quantity((c.resources.requests or {}).get(resource), multiplier)
                     for c in containers

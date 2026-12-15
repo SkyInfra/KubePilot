@@ -7,6 +7,7 @@ import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 ROLE = os.getenv("ROLE", "frontend")
 PRODUCTS = [
@@ -32,6 +33,19 @@ request('products', 'GET');
 </script></html>"""
 LOCK = threading.Lock()
 STATS = {"requests": 0, "errors": 0, "duration_ms": 0.0}
+PROCESS_SAMPLE = (time.monotonic(), time.process_time())
+
+
+def process_metrics():
+    global PROCESS_SAMPLE
+    with LOCK:
+        old_wall, old_cpu = PROCESS_SAMPLE
+        wall, cpu = PROCESS_SAMPLE = (time.monotonic(), time.process_time())
+    resident_pages = int(Path("/proc/self/statm").read_text().split()[1])
+    return {
+        "cpu_mcpu": (cpu - old_cpu) * 1000 / max(wall - old_wall, 0.001),
+        "memory_mib": resident_pages * os.sysconf("SC_PAGE_SIZE") / 1048576,
+    }
 
 
 def fetch(host, path, method="GET", data=None):
@@ -90,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def route(self, method):
         path = self.path
+        if ROLE in {"fault-cpu", "fault-memory"} and path == "/metrics" and method == "GET":
+            return 200, process_metrics()
         if path == "/healthz":
             if ROLE == "cart":
                 redis("PING")
@@ -151,7 +167,31 @@ def generate():
         time.sleep(5)
 
 
+def run_fault(role):
+    """Run one bounded phase and stay idle until the lab scales the worker down."""
+    if role == "fault-cpu":
+        end = time.monotonic() + 60
+        while time.monotonic() < end:
+            pass
+    elif role == "fault-memory":
+        # Touch each page so Kubernetes observes resident memory within the 96 MiB limit.
+        pressure = bytearray(74 * 1024 * 1024)
+        pressure[::4096] = b"x" * ((len(pressure) + 4095) // 4096)
+        time.sleep(60)
+        del pressure
+    elif role == "fault-traffic":
+        for _ in range(60):
+            try:
+                fetch("gateway", "/products")
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.4)
+    threading.Event().wait()
+
+
 if __name__ == "__main__":
+    if ROLE.startswith("fault-"):
+        threading.Thread(target=run_fault, args=(ROLE,), daemon=True).start()
     if ROLE == "traffic":
         threading.Thread(target=generate, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

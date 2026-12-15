@@ -850,6 +850,448 @@
           }
         }
       }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "fault-config",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "fault-config",
+          "kubepilot.io/lab": "true",
+          "kubepilot.io/fault-worker": "true"
+        },
+        "annotations": {
+          "kubepilot.io/baseline": "0",
+          "kubepilot.io/depends-on": ""
+        }
+      },
+      "spec": {
+        "replicas": 0,
+        "selector": {
+          "matchLabels": {
+            "app": "fault-config",
+            "kubepilot.io/lab": "true",
+            "kubepilot.io/fault-worker": "true"
+          }
+        },
+        "strategy": {
+          "type": "Recreate"
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "fault-config",
+              "kubepilot.io/lab": "true",
+              "kubepilot.io/fault-worker": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "fault-config",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "fault-config"
+                  },
+                  {
+                    "name": "REQUIRED_LAB_CONFIG",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "name": "absent-kubepilot-fault-config",
+                        "key": "setting"
+                      }
+                    }
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                }
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "fault-cpu",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "fault-cpu",
+          "kubepilot.io/lab": "true",
+          "kubepilot.io/fault-worker": "true"
+        },
+        "annotations": {
+          "kubepilot.io/baseline": "0",
+          "kubepilot.io/depends-on": ""
+        }
+      },
+      "spec": {
+        "replicas": 0,
+        "selector": {
+          "matchLabels": {
+            "app": "fault-cpu",
+            "kubepilot.io/lab": "true",
+            "kubepilot.io/fault-worker": "true"
+          }
+        },
+        "strategy": {
+          "type": "Recreate"
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "fault-cpu",
+              "kubepilot.io/lab": "true",
+              "kubepilot.io/fault-worker": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "fault-cpu",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "fault-cpu"
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                }
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "fault-memory",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "fault-memory",
+          "kubepilot.io/lab": "true",
+          "kubepilot.io/fault-worker": "true"
+        },
+        "annotations": {
+          "kubepilot.io/baseline": "0",
+          "kubepilot.io/depends-on": ""
+        }
+      },
+      "spec": {
+        "replicas": 0,
+        "selector": {
+          "matchLabels": {
+            "app": "fault-memory",
+            "kubepilot.io/lab": "true",
+            "kubepilot.io/fault-worker": "true"
+          }
+        },
+        "strategy": {
+          "type": "Recreate"
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "fault-memory",
+              "kubepilot.io/lab": "true",
+              "kubepilot.io/fault-worker": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "fault-memory",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "fault-memory"
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                }
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "fault-traffic",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "fault-traffic",
+          "kubepilot.io/lab": "true",
+          "kubepilot.io/fault-worker": "true"
+        },
+        "annotations": {
+          "kubepilot.io/baseline": "0",
+          "kubepilot.io/depends-on": "gateway"
+        }
+      },
+      "spec": {
+        "replicas": 0,
+        "selector": {
+          "matchLabels": {
+            "app": "fault-traffic",
+            "kubepilot.io/lab": "true",
+            "kubepilot.io/fault-worker": "true"
+          }
+        },
+        "strategy": {
+          "type": "Recreate"
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "fault-traffic",
+              "kubepilot.io/lab": "true",
+              "kubepilot.io/fault-worker": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "fault-traffic",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "fault-traffic"
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                }
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "fault-capacity",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "fault-capacity",
+          "kubepilot.io/lab": "true",
+          "kubepilot.io/fault-worker": "true"
+        },
+        "annotations": {
+          "kubepilot.io/baseline": "0",
+          "kubepilot.io/depends-on": ""
+        }
+      },
+      "spec": {
+        "replicas": 0,
+        "selector": {
+          "matchLabels": {
+            "app": "fault-capacity",
+            "kubepilot.io/lab": "true",
+            "kubepilot.io/fault-worker": "true"
+          }
+        },
+        "strategy": {
+          "type": "Recreate"
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "fault-capacity",
+              "kubepilot.io/lab": "true",
+              "kubepilot.io/fault-worker": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "fault-capacity",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "fault-capacity"
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "16",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "16",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                }
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "fault-cpu",
+        "namespace": "kubepilot-lab"
+      },
+      "spec": {
+        "selector": {
+          "app": "fault-cpu",
+          "kubepilot.io/fault-worker": "true"
+        },
+        "ports": [
+          {
+            "port": 8080
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "fault-memory",
+        "namespace": "kubepilot-lab"
+      },
+      "spec": {
+        "selector": {
+          "app": "fault-memory",
+          "kubepilot.io/fault-worker": "true"
+        },
+        "ports": [
+          {
+            "port": 8080
+          }
+        ]
+      }
     }
   ]
 }
