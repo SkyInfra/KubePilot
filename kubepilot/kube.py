@@ -1,0 +1,238 @@
+"""Normalize namespace-scoped Kubernetes observations and preconditioned writes."""
+
+import json
+from urllib.parse import urlsplit
+
+from kubernetes import client, config
+from kubernetes.client.exceptions import ApiException
+from kubernetes.utils.quantity import parse_quantity
+
+from . import config as settings
+
+
+def quantity(value, multiplier):
+    return float(parse_quantity(value or "0") * multiplier)
+
+
+class Kubernetes:
+    def __init__(self, context: str):
+        if context != settings.NAMESPACE:
+            raise ValueError("Configure the dedicated kubepilot-lab context.")
+        self.context = context
+        kube = config.new_client_from_config(context=context, persist_config=False)
+        server = urlsplit(kube.configuration.host)
+        if (
+            server.scheme != "https"
+            or server.hostname not in {"127.0.0.1", "::1", "localhost"}
+            or not kube.configuration.verify_ssl
+        ):
+            raise ValueError("The lab API must use TLS on a loopback address.")
+        self.apps = client.AppsV1Api(kube)
+        self.core = client.CoreV1Api(kube)
+        self.custom = client.CustomObjectsApi(kube)
+
+    def snapshot(self):
+        ns = settings.NAMESPACE
+        call = {"_request_timeout": 4}
+        deployments = self.apps.list_namespaced_deployment(ns, **call).items
+        pods = self.core.list_namespaced_pod(ns, **call).items
+        services = self.core.list_namespaced_service(ns, **call).items
+        events = self.core.list_namespaced_event(ns, limit=100, **call).items
+        try:
+            metrics = self.custom.list_namespaced_custom_object(
+                "metrics.k8s.io", "v1beta1", ns, "pods", **call
+            )
+        except ApiException:
+            metrics = {"items": []}
+        try:
+            nodes = self.core.list_node(**call).items
+        except ApiException:
+            nodes = []
+        try:
+            response = self.core.connect_get_namespaced_service_proxy_with_path(
+                "gateway", ns, "metrics", _preload_content=False, **call
+            )
+            traffic = json.loads(response.data)
+            response.release_conn()
+        except (ApiException, ValueError):
+            traffic = None
+
+        usage = {item["metadata"]["name"]: item["containers"] for item in metrics["items"]}
+        workloads = []
+        for deployment in deployments:
+            name = deployment.metadata.name
+            annotations = deployment.metadata.annotations or {}
+            selectors = deployment.spec.selector.match_labels or {}
+            related = [
+                p
+                for p in pods
+                if selectors
+                and all(
+                    (p.metadata.labels or {}).get(key) == value for key, value in selectors.items()
+                )
+            ]
+            reasons = set()
+            restarts = 0
+            for pod in related:
+                for container in pod.status.container_statuses or []:
+                    restarts += container.restart_count
+                    for state in (container.state, container.last_state):
+                        for condition in (state.waiting, state.terminated) if state else ():
+                            if condition and condition.reason and condition.reason != "Completed":
+                                reasons.add(condition.reason)
+            containers = [
+                {
+                    "name": c.name,
+                    "image": c.image,
+                    "requests": (c.resources.requests or {}) if c.resources else {},
+                    "limits": (c.resources.limits or {}) if c.resources else {},
+                }
+                for c in deployment.spec.template.spec.containers
+            ]
+            samples = [m for p in related for m in usage.get(p.metadata.name, [])]
+            measured = bool(related) and all(p.metadata.name in usage for p in related)
+            cpu = sum(quantity(c["usage"]["cpu"], 1000) for c in samples) if measured else None
+            memory = (
+                sum(quantity(c["usage"]["memory"], 1) / 1048576 for c in samples)
+                if measured
+                else None
+            )
+            replicas = deployment.spec.replicas or 0
+            ready = deployment.status.ready_replicas or 0
+            wanted = annotations.get("kubepilot.io/baseline", str(replicas))
+            baseline = int(wanted) if wanted.isdecimal() else replicas
+            cpu_limit = sum(quantity(c["limits"].get("cpu"), 1000) for c in containers) * replicas
+            memory_limit = (
+                sum(quantity(c["limits"].get("memory"), 1) / 1048576 for c in containers) * replicas
+            )
+            workloads.append(
+                dict(
+                    name=name,
+                    ready=ready,
+                    replicas=replicas,
+                    baseline=baseline,
+                    health="healthy"
+                    if ready >= baseline and ready > 0
+                    else "warning"
+                    if ready
+                    else "critical",
+                    reasons=sorted(reasons),
+                    restarts=restarts,
+                    depends_on=sorted(
+                        set(
+                            filter(
+                                None,
+                                (
+                                    entry.strip()
+                                    for entry in annotations.get(
+                                        "kubepilot.io/depends-on", ""
+                                    ).split(",")
+                                ),
+                            )
+                        )
+                    ),
+                    containers=containers,
+                    pods=[
+                        {"name": p.metadata.name, "phase": p.status.phase, "node": p.spec.node_name}
+                        for p in related
+                    ],
+                    cpu=cpu,
+                    memory=memory,
+                    cpu_percent=cpu / cpu_limit * 100 if cpu_limit and cpu is not None else None,
+                    memory_percent=memory / memory_limit * 100
+                    if memory_limit and memory is not None
+                    else None,
+                )
+            )
+        return dict(
+            workloads=sorted(workloads, key=lambda w: w["name"]),
+            services=[
+                {
+                    "name": s.metadata.name,
+                    "type": s.spec.type,
+                    "ports": [p.port for p in s.spec.ports or []],
+                }
+                for s in services
+            ],
+            nodes=sorted(
+                {n.metadata.name for n in nodes}
+                | {p.spec.node_name for p in pods if p.spec.node_name}
+            ),
+            traffic=traffic if isinstance(traffic, dict) else None,
+            events=sorted(
+                (
+                    {
+                        "reason": e.reason or "Event",
+                        "type": e.type or "Normal",
+                        "target": e.involved_object.name,
+                        "count": e.count or 1,
+                        "at": str(
+                            e.last_timestamp or e.event_time or e.metadata.creation_timestamp
+                        ),
+                    }
+                    for e in events
+                ),
+                key=lambda event: event["at"],
+                reverse=True,
+            ),
+        )
+
+    def scale(self, target: str, expected: int, desired: int, dry_run: bool):
+        if (
+            self.context != settings.NAMESPACE
+            or target not in settings.TARGETS
+            or (expected, desired) not in {(0, 1), (1, 0)}
+        ):
+            raise ValueError("Action outside the lab allowlist.")
+        ns = settings.NAMESPACE
+        deployment = self.apps.read_namespaced_deployment(target, ns, _request_timeout=4)
+        labels = deployment.metadata.labels or {}
+        annotations = deployment.metadata.annotations or {}
+        if (
+            deployment.metadata.namespace != ns
+            or labels.get("kubepilot.io/lab") != "true"
+            or annotations.get("kubepilot.io/baseline") != "1"
+        ):
+            raise ValueError("Target is missing the required lab identity.")
+        if deployment.spec.replicas != expected:
+            raise ValueError("Replica count changed. Refresh the plan.")
+        if desired:
+            containers = deployment.spec.template.spec.containers
+            for resource, multiplier, ceiling in (("cpu", 1000, 250), ("memory", 1, 96 * 1048576)):
+                requested = sum(
+                    quantity((c.resources.requests or {}).get(resource), multiplier)
+                    for c in containers
+                    if c.resources
+                )
+                limit = sum(
+                    quantity((c.resources.limits or {}).get(resource), multiplier)
+                    for c in containers
+                    if c.resources
+                )
+                if not 0 < requested <= limit <= ceiling:
+                    raise ValueError(
+                        f"Target {resource} requests or limits exceed the lab envelope."
+                    )
+        # Scale serializes zero as an omitted replicas field. The resource version
+        # protects the checked replica count and target identity across any update.
+        patch = {
+            "metadata": {"resourceVersion": deployment.metadata.resource_version},
+            "spec": {"replicas": desired},
+        }
+        self.apps.patch_namespaced_deployment_scale(
+            target,
+            ns,
+            patch,
+            dry_run="All" if dry_run else None,
+            _content_type="application/merge-patch+json",
+            _request_timeout=5,
+        )
+
+    def ready(self, target: str, replicas: int):
+        deployment = self.apps.read_namespaced_deployment(
+            target, settings.NAMESPACE, _request_timeout=4
+        )
+        return (
+            deployment.spec.replicas == replicas
+            and (deployment.status.ready_replicas or 0) == replicas
+        )

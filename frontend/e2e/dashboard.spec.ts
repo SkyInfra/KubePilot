@@ -1,0 +1,120 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const screens = [
+  "Command Center",
+  "Infrastructure Topology",
+  "Incident Analysis",
+  "Autonomous Recovery",
+  "AI Algorithm Laboratory",
+  "Resource Optimization",
+  "Knowledge Base",
+  "Visual Diagnostics",
+  "Chaos Engineering",
+  "Performance Reports",
+];
+
+async function navigate(page: Page, title: string) {
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: title, exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: title }),
+  ).toBeVisible();
+}
+
+test("all dashboard routes and mobile navigation", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Resource utilization" }),
+  ).toBeVisible();
+  for (const name of screens) await navigate(page, name);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await navigate(page, "Command Center");
+  await expect(
+    page.getByRole("button", { name: "Open navigation" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  expect(errors).toEqual([]);
+});
+
+test("search controls, optimization, Prolog and reports use the API", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await navigate(page, "AI Algorithm Laboratory");
+  await page.getByRole("button", { name: "Run experiment" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Algorithm comparison" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Step" }).click();
+  await expect(page.getByText(/Step 2 of/)).toBeVisible();
+  await page.getByRole("button", { name: "Reset" }).click();
+  await expect(page.getByText(/Step 1 of/)).toBeVisible();
+  await navigate(page, "Resource Optimization");
+  await page.getByRole("button", { name: "Run optimization" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Fitness convergence" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Solve constraints" }).click();
+  await expect(page.getByText("Feasible assignment")).toBeVisible();
+  await navigate(page, "Knowledge Base");
+  await expect(
+    page.getByRole("columnheader", { name: "Direct or transitive provider" }),
+  ).toBeVisible();
+  await navigate(page, "Performance Reports");
+  await expect(
+    page.getByRole("heading", { name: "Search benchmarks" }),
+  ).toBeVisible();
+});
+
+test("real screenshot OCR and a processed preview", async ({ page }) => {
+  const terminal = await page.context().newPage();
+  await terminal.setViewportSize({ width: 850, height: 145 });
+  await terminal.setContent(
+    '<body style="margin:18px;background:#fff;color:#111;font:28px monospace">kubectl get pods<br>payment 0/1 CrashLoopBackOff</body>',
+  );
+  const screenshot = await terminal.screenshot();
+  await terminal.close();
+  await page.goto("/");
+  await navigate(page, "Visual Diagnostics");
+  await page.getByLabel("Choose screenshot").setInputFiles({
+    name: "kubernetes-terminal.png",
+    mimeType: "image/png",
+    buffer: screenshot,
+  });
+  await page.getByRole("button", { name: "Analyze screenshot" }).click();
+  await expect(
+    page.getByAltText("Processed screenshot with sensitive lines redacted"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("CrashLoopBackOff", { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".ocr-image span").first()).toBeVisible();
+  await page.getByLabel("Show OCR bounds").uncheck();
+  await expect(page.locator(".ocr-image span")).toHaveCount(0);
+});
+
+test("live chart, topology and recovery dry run", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Lab connected")).toBeVisible();
+  await expect(page.locator(".recharts-area").first()).toBeVisible();
+  await navigate(page, "Infrastructure Topology");
+  await page.locator(".react-flow__node").filter({ hasText: "redis" }).click();
+  await page.getByRole("button", { name: "Run traversal" }).click();
+  await expect(page.getByText(/Visit order · redis → cart/)).toBeVisible();
+  await navigate(page, "Chaos Engineering");
+  await page.getByRole("button", { name: "Validate dry run" }).click();
+  await expect(
+    page.getByRole("button", { name: "Approve experiment" }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Approve experiment" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

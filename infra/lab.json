@@ -1,0 +1,855 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "name": "kubepilot-lab"
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "frontend",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "frontend",
+          "kubepilot.io/lab": "true"
+        },
+        "annotations": {
+          "kubepilot.io/depends-on": "gateway",
+          "kubepilot.io/baseline": "1"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "frontend",
+            "kubepilot.io/lab": "true"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "frontend",
+              "kubepilot.io/lab": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "frontend",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "ports": [
+                  {
+                    "containerPort": 8080
+                  }
+                ],
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 3
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "frontend"
+                  }
+                ]
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "frontend",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "frontend",
+          "kubepilot.io/lab": "true"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app": "frontend",
+          "kubepilot.io/lab": "true"
+        },
+        "ports": [
+          {
+            "port": 8080
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "gateway",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "gateway",
+          "kubepilot.io/lab": "true"
+        },
+        "annotations": {
+          "kubepilot.io/depends-on": "cart,checkout,product",
+          "kubepilot.io/baseline": "1"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "gateway",
+            "kubepilot.io/lab": "true"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "gateway",
+              "kubepilot.io/lab": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "gateway",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "ports": [
+                  {
+                    "containerPort": 8080
+                  }
+                ],
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 3
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "gateway"
+                  }
+                ]
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "gateway",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "gateway",
+          "kubepilot.io/lab": "true"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app": "gateway",
+          "kubepilot.io/lab": "true"
+        },
+        "ports": [
+          {
+            "port": 8080
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "product",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "product",
+          "kubepilot.io/lab": "true"
+        },
+        "annotations": {
+          "kubepilot.io/depends-on": "",
+          "kubepilot.io/baseline": "1"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "product",
+            "kubepilot.io/lab": "true"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "product",
+              "kubepilot.io/lab": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "product",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "ports": [
+                  {
+                    "containerPort": 8080
+                  }
+                ],
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 3
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "product"
+                  }
+                ]
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "product",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "product",
+          "kubepilot.io/lab": "true"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app": "product",
+          "kubepilot.io/lab": "true"
+        },
+        "ports": [
+          {
+            "port": 8080
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "cart",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "cart",
+          "kubepilot.io/lab": "true"
+        },
+        "annotations": {
+          "kubepilot.io/depends-on": "redis",
+          "kubepilot.io/baseline": "1"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "cart",
+            "kubepilot.io/lab": "true"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "cart",
+              "kubepilot.io/lab": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "cart",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "ports": [
+                  {
+                    "containerPort": 8080
+                  }
+                ],
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 3
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "cart"
+                  }
+                ]
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "cart",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "cart",
+          "kubepilot.io/lab": "true"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app": "cart",
+          "kubepilot.io/lab": "true"
+        },
+        "ports": [
+          {
+            "port": 8080
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "checkout",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "checkout",
+          "kubepilot.io/lab": "true"
+        },
+        "annotations": {
+          "kubepilot.io/depends-on": "cart,product,payment",
+          "kubepilot.io/baseline": "1"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "checkout",
+            "kubepilot.io/lab": "true"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "checkout",
+              "kubepilot.io/lab": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "checkout",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "ports": [
+                  {
+                    "containerPort": 8080
+                  }
+                ],
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 3
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "checkout"
+                  }
+                ]
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "checkout",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "checkout",
+          "kubepilot.io/lab": "true"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app": "checkout",
+          "kubepilot.io/lab": "true"
+        },
+        "ports": [
+          {
+            "port": 8080
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "payment",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "payment",
+          "kubepilot.io/lab": "true"
+        },
+        "annotations": {
+          "kubepilot.io/depends-on": "",
+          "kubepilot.io/baseline": "1"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "payment",
+            "kubepilot.io/lab": "true"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "payment",
+              "kubepilot.io/lab": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "payment",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "ports": [
+                  {
+                    "containerPort": 8080
+                  }
+                ],
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 3
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "payment"
+                  }
+                ]
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "payment",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "payment",
+          "kubepilot.io/lab": "true"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app": "payment",
+          "kubepilot.io/lab": "true"
+        },
+        "ports": [
+          {
+            "port": 8080
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "redis",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "redis",
+          "kubepilot.io/lab": "true"
+        },
+        "annotations": {
+          "kubepilot.io/depends-on": "",
+          "kubepilot.io/baseline": "1"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "redis",
+            "kubepilot.io/lab": "true"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "redis",
+              "kubepilot.io/lab": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "redis",
+                "image": "redis:7.4-alpine",
+                "imagePullPolicy": "IfNotPresent",
+                "ports": [
+                  {
+                    "containerPort": 6379
+                  }
+                ],
+                "readinessProbe": {
+                  "tcpSocket": {
+                    "port": 6379
+                  },
+                  "periodSeconds": 3
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  },
+                  "runAsUser": 999
+                },
+                "args": [
+                  "redis-server",
+                  "--save",
+                  "",
+                  "--appendonly",
+                  "no"
+                ]
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "redis",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "redis",
+          "kubepilot.io/lab": "true"
+        }
+      },
+      "spec": {
+        "selector": {
+          "app": "redis",
+          "kubepilot.io/lab": "true"
+        },
+        "ports": [
+          {
+            "port": 6379
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "traffic",
+        "namespace": "kubepilot-lab",
+        "labels": {
+          "app": "traffic",
+          "kubepilot.io/lab": "true"
+        },
+        "annotations": {
+          "kubepilot.io/depends-on": "gateway",
+          "kubepilot.io/baseline": "1"
+        }
+      },
+      "spec": {
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "traffic",
+            "kubepilot.io/lab": "true"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "traffic",
+              "kubepilot.io/lab": "true"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "containers": [
+              {
+                "name": "traffic",
+                "image": "kubepilot-store:lab",
+                "imagePullPolicy": "Never",
+                "ports": [
+                  {
+                    "containerPort": 8080
+                  }
+                ],
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/healthz",
+                    "port": 8080
+                  },
+                  "periodSeconds": 3
+                },
+                "resources": {
+                  "requests": {
+                    "cpu": "30m",
+                    "memory": "28Mi"
+                  },
+                  "limits": {
+                    "cpu": "250m",
+                    "memory": "96Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "env": [
+                  {
+                    "name": "ROLE",
+                    "value": "traffic"
+                  }
+                ]
+              }
+            ],
+            "securityContext": {
+              "runAsNonRoot": true,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

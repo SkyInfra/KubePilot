@@ -1,0 +1,12 @@
+.venv/
+.env
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.sqlite3*
+node_modules/
+dist/
+playwright-report/
+test-results/
+artifacts/
+.DS_Store
