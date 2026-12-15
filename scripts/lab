@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# Manage only local KubePilot processes and the existing dedicated profile.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$PWD"
+RUNTIME="$ROOT/artifacts/demo-runtime"
+CONTEXT=kubepilot-lab
+PYTHON="$ROOT/.venv/bin/python"
+NAMES=(backend frontend prometheus storefront)
+umask 077
+
+k() { kubectl --context "$CONTEXT" -n "$CONTEXT" "$@"; }
+fail() { printf 'KubePilot: %s\n' "$*" >&2; exit 1; }
+
+require_project() {
+  for command in kubectl minikube docker node curl lsof npm tesseract swipl; do
+    command -v "$command" >/dev/null || fail "Install $command using docs/installation.md."
+  done
+  [[ -x "$PYTHON" && -f frontend/node_modules/vite/bin/vite.js ]] ||
+    fail "Install the Python and frontend lockfiles first."
+  docker info >/dev/null 2>&1 || fail "Start Docker Desktop and wait for the daemon."
+}
+
+fingerprint() { ps -p "$1" -o lstart= 2>/dev/null; }
+
+owned_pid() {
+  local name="$1" pid started
+  [[ -f "$RUNTIME/$name.pid" ]] || return 1
+  IFS= read -r pid < "$RUNTIME/$name.pid"
+  started="$(sed -n '2p' "$RUNTIME/$name.pid")"
+  [[ "$pid" =~ ^[0-9]+$ && -n "$started" ]] || return 1
+  [[ "$(fingerprint "$pid")" == "$started" ]] || return 1
+  printf '%s\n' "$pid"
+}
+
+port_is_free() {
+  ! lsof -nP -tiTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+launch() {
+  local name="$1" port="$2" pid started
+  shift 2
+  port_is_free "$port" || fail "Port $port already has a listener. See scripts/lab status."
+  nohup "$@" < /dev/null > "$RUNTIME/$name.log" 2>&1 &
+  pid=$!
+  started="$(fingerprint "$pid")"
+  [[ -n "$started" ]] || fail "Could not start $name; see $RUNTIME/$name.log."
+  printf '%s\n%s\n' "$pid" "$started" > "$RUNTIME/$name.pid"
+}
+
+wait_http() {
+  local name="$1" url="$2" attempt
+  for attempt in $(seq 1 45); do
+    curl -fsS --max-time 2 "$url" >/dev/null 2>&1 && return 0
+    owned_pid "$name" >/dev/null || fail "$name exited; see $RUNTIME/$name.log."
+    sleep 1
+  done
+  fail "$name did not become ready. See $RUNTIME/$name.log."
+}
+
+stop_processes() {
+  local name pid
+  for name in "${NAMES[@]}"; do
+    if pid="$(owned_pid "$name")"; then
+      kill -TERM "$pid" 2>/dev/null || true
+      printf 'Stopped %s (PID %s)\n' "$name" "$pid"
+    fi
+    rm -f "$RUNTIME/$name.pid"
+  done
+  local credentials
+  credentials="$(cat "$RUNTIME/credentials-dir" 2>/dev/null || true)"
+  if [[ "$credentials" == "$RUNTIME"/credentials.* && -d "$credentials" ]]; then
+    rm -f "$credentials/kubeconfig"
+    rmdir "$credentials"
+  fi
+  rm -f "$RUNTIME/credentials-dir"
+}
+
+status() {
+  local name pid
+  minikube -p "$CONTEXT" status || true
+  for name in "${NAMES[@]}"; do
+    if pid="$(owned_pid "$name")"; then
+      printf '%s managed PID %s\n' "$name" "$pid"
+    else
+      printf '%s has no managed process\n' "$name"
+    fi
+  done
+  lsof -nP -iTCP:5173 -iTCP:8000 -iTCP:8080 -iTCP:9090 -sTCP:LISTEN || true
+}
+
+health() {
+  k get deployment
+  k top pods
+  curl -fsS --max-time 4 http://127.0.0.1:9090/-/ready
+  "$PYTHON" - <<'PYHEALTH'
+from infra.verify_lab import call
+snapshot = call("snapshot")
+recovery = call("recovery")
+history = call("metric-history?minutes=15")
+print("Storefront health:", snapshot["summary"])
+print("Emergency stop:", recovery["stopped"], "Pending experiments:", len(recovery["pending"]))
+print("Prometheus:", history["status"])
+if snapshot["connection"] != "live" or snapshot["summary"]["ready"] != 8 or recovery["pending"]:
+    raise SystemExit("The live storefront is not ready for a demonstration.")
+if history["status"] == "unavailable":
+    raise SystemExit("Prometheus is unavailable.")
+PYHEALTH
+}
+
+start() {
+  require_project
+  mkdir -p "$RUNTIME"
+  for name in "${NAMES[@]}"; do
+    if owned_pid "$name" >/dev/null; then
+      fail "A managed process is already running. Use status, health, or stop first."
+    fi
+  done
+  for port in 5173 8000 8080 9090; do
+    port_is_free "$port" || fail "Port $port is already in use; existing listeners were left alone."
+  done
+  if ! minikube profile list -o json | "$PYTHON" -c     'import json,sys; sys.exit(not any(p["Name"] == "kubepilot-lab" for p in json.load(sys.stdin).get("valid", []) or []))'; then
+    fail "The existing profile was not found. Provision it once using docs/installation.md."
+  fi
+  if ! minikube -p "$CONTEXT" status >/dev/null 2>&1; then
+    local previous
+    previous="$(kubectl config current-context 2>/dev/null || true)"
+    minikube start -p "$CONTEXT" --keep-context
+    if [[ -n "$previous" && "$(kubectl config current-context)" != "$previous" ]]; then
+      kubectl config use-context "$previous" >/dev/null
+    fi
+  fi
+  k get service kubepilot-prometheus frontend -o name >/dev/null
+  k get serviceaccount kubepilot kubepilot-capacity -o name >/dev/null
+  local credentials
+  credentials="$(mktemp -d "$RUNTIME/credentials.XXXXXX")"
+  printf '%s\n' "$credentials" > "$RUNTIME/credentials-dir"
+  trap 'stop_processes' EXIT
+  "$PYTHON" -m infra.lab_config "$credentials/kubeconfig" --capacity
+  launch prometheus 9090 kubectl --context "$CONTEXT" -n "$CONTEXT" port-forward svc/kubepilot-prometheus 9090:9090 --address 127.0.0.1
+  launch storefront 8080 kubectl --context "$CONTEXT" -n "$CONTEXT" port-forward svc/frontend 8080:8080 --address 127.0.0.1
+  launch backend 8000 env KUBECONFIG="$credentials/kubeconfig" KUBEPILOT_CONTEXT="$CONTEXT" KUBEPILOT_MUTATIONS=manual \
+    KUBEPILOT_DB=sqlite:///artifacts/live.sqlite3 "$PYTHON" -m uvicorn kubepilot.api:app --host 127.0.0.1 --port 8000 --no-access-log
+  (
+    cd frontend
+    launch frontend 5173 node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort
+  )
+  wait_http prometheus http://127.0.0.1:9090/-/ready
+  wait_http storefront http://127.0.0.1:8080/
+  wait_http backend http://127.0.0.1:8000/api/snapshot
+  wait_http frontend http://127.0.0.1:5173/
+  trap - EXIT
+  printf 'Dashboard: http://127.0.0.1:5173\nStorefront: http://127.0.0.1:8080\nRun scripts/lab health before the demonstration.\n'
+}
+
+case "${1:-}" in
+  verify) require_project; "$PYTHON" --version; node --version; status ;;
+  start|stop)
+    mkdir -p "$RUNTIME"
+    mkdir "$RUNTIME/lock" 2>/dev/null || fail "Another lifecycle command is active."
+    trap 'rmdir "$RUNTIME/lock"' EXIT
+    if [[ "$1" == start ]]; then
+      ( start )
+    else
+      if owned_pid backend >/dev/null; then
+        "$PYTHON" -c 'from infra.verify_lab import call; pending=call("recovery")["pending"]; assert not pending, "Restore pending experiments before stopping the API."' ||
+          fail "Safe shutdown requires the API and no pending experiments."
+      fi
+      stop_processes
+    fi
+    ;;
+  run)
+    "$ROOT/scripts/lab" start
+    generation="$(cat "$RUNTIME/credentials-dir")"
+    same_run() { [[ "$(cat "$RUNTIME/credentials-dir" 2>/dev/null)" == "$generation" ]]; }
+    finish() { if same_run; then "$ROOT/scripts/lab" stop || true; fi; }
+    trap 'exit 0' INT TERM
+    trap finish EXIT
+    while same_run && owned_pid backend >/dev/null && owned_pid frontend >/dev/null &&
+      owned_pid prometheus >/dev/null && owned_pid storefront >/dev/null; do
+      sleep 2
+    done
+    if same_run; then fail "A demo process stopped. Review logs under $RUNTIME."; fi
+    exit 0
+    ;;
+  health|prepare) health ;;
+  status) status ;;
+  *) fail "Usage: scripts/lab {verify|start|run|health|prepare|status|stop}" ;;
+esac

@@ -149,6 +149,7 @@ class TemplateRecovery:
                 validate_resources(observed.fields | fields)
                 restart = action == "reschedule"
                 if fields or restart:
+                    self.kube.require_capacity(target, fields.get("resources"))
                     self.kube.patch_template(
                         target, observed, fields, identifier if restart else None, dry_run=True
                     )
@@ -233,6 +234,7 @@ class TemplateRecovery:
                 with self.recovery.lock:
                     self.recovery.authorize(step.target, approved, False, allowed=TARGETS)
                     self.verify_providers(step.target, ())
+                    self.kube.require_capacity(step.target, step.fields.get("resources"))
                     self.audit(plan, step.target, "applying")
                     marker = plan.identifier if step.restart else None
                     self.kube.patch_template(
@@ -243,8 +245,10 @@ class TemplateRecovery:
                     )
                     self.audit(plan, step.target, "applied")
                 verified = self.verify(step, applied)
-            except (ApiException, RuntimeError, ValueError, OSError):
+            except (ApiException, RuntimeError, ValueError, OSError) as error:
                 verified = False
+                if isinstance(error, ValueError):
+                    self.audit(plan, step.target, str(error))
             status = "verified" if verified else "rollout unverified" if applied else "rejected"
             self.audit(plan, step.target, status)
             outcomes.append({"target": step.target, "status": status})

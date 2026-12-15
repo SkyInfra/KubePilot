@@ -62,6 +62,21 @@ export function Topology({
   const [algorithm, setAlgorithm] = useState<"BFS" | "DFS">("BFS");
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const audit = useQuery({
+    queryKey: ["recovery"],
+    queryFn: () => api<Recovery>("recovery"),
+    refetchInterval: 2500,
+  });
+  const latestStage = (target: string) =>
+    audit.data?.audit.find((row) => row.target === target && !row.dry_run);
+  const inProgress = (target: string) => {
+    const row = latestStage(target);
+    return (
+      !!row &&
+      Date.now() - Date.parse(row.recorded_at) < 60_000 &&
+      ["applying", "applied", "rollback applied"].includes(row.status)
+    );
+  };
   const impact = useQuery({
     queryKey: ["impact", selected, algorithm],
     enabled: playing && !!selected,
@@ -103,6 +118,13 @@ export function Topology({
               <small>
                 {w.ready}/{w.baseline} ready
               </small>
+              {inProgress(w.name) && (
+                <small className="rollout-stage">
+                  {latestStage(w.name)?.status === "rollback applied"
+                    ? "Rolling back"
+                    : "Verifying recovery"}
+                </small>
+              )}
             </span>
             <i />
           </>

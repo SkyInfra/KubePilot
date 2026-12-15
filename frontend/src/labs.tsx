@@ -143,7 +143,7 @@ export function SearchLab() {
             <Metric
               name="Current state"
               amount={stateName(current.state)}
-              detail={`Step ${step + 1} of ${result.trace.length}`}
+              detail={`Step ${step + 1} of ${result.trace.length}${current.limit != null ? ` · Depth limit ${current.limit}` : ""}`}
             />
             <Metric
               name="Goal state"
@@ -153,16 +153,43 @@ export function SearchLab() {
               }
             />
             <Metric
-              name="State score"
-              amount={`f = ${current.f}`}
-              detail={`g = ${current.g} · h = ${current.h}`}
+              name={algorithm === "A*" ? "State score" : "Cumulative path cost"}
+              amount={algorithm === "A*" ? `f = ${current.f}` : current.g}
+              detail={
+                algorithm === "A*"
+                  ? `g = ${current.g} · h = ${current.h}`
+                  : `Depth ${current.depth}`
+              }
             />
             <Metric
               name="Explored states"
               amount={result.explored}
-              detail={`${result.generated} generated`}
+              detail={`${result.generated} generated · ${result.duration_ms} ms`}
             />
           </div>
+          <Card
+            title="Search states and paths"
+            description="The selected trace step and the search result use the same modeled recovery graph."
+          >
+            <Table
+              headings={[
+                "Initial state",
+                "Explored path at this step",
+                "Selected recovery path",
+                "Plan cost",
+              ]}
+              rows={[
+                [
+                  stateName(result.initial),
+                  (current.path || [current.state]).map(stateName).join(" → "),
+                  result.path.length
+                    ? result.path.map(stateName).join(" → ")
+                    : "No plan found",
+                  value(result.cost),
+                ],
+              ]}
+            />
+          </Card>
           <div className="dashboard-grid">
             <Card title="Search tree" description="Explored states by depth">
               <div className="trace-grid">
@@ -195,7 +222,20 @@ export function SearchLab() {
               description="Pending states at the selected step"
             >
               <div className="padded chips">
-                {current.frontier.length ? (
+                {current.frontier_details?.length ? (
+                  <Table
+                    headings={
+                      algorithm === "A*"
+                        ? ["State", "g", "h", "f"]
+                        : ["State", "Cost"]
+                    }
+                    rows={current.frontier_details.map((item) =>
+                      algorithm === "A*"
+                        ? [stateName(item.state), item.g, item.h, item.f]
+                        : [stateName(item.state), item.g],
+                    )}
+                  />
+                ) : current.frontier.length ? (
                   current.frontier.map((item, index) => (
                     <Badge key={index} tone="brand">
                       {stateName(item)}
@@ -502,14 +542,31 @@ export function OptimizationLab() {
         `optimization?seed=${runConfig?.seed}&profile=${runConfig?.profile}`,
       ),
   });
+  const [constraintScenario, setConstraintScenario] = useState("standard");
   const constraints = useQuery({
-    queryKey: ["constraints", profile],
+    queryKey: ["constraints", profile, constraintScenario],
     enabled: false,
     queryFn: () =>
       api<{
         assignment: number[] | null;
-        trace: { workload: string; node: string }[];
-      }>(`constraints?profile=${profile}`),
+        constraints: string[];
+        variables: {
+          index: number;
+          workload: string;
+          cpu: number;
+          memory: number;
+          domain: string[];
+          assigned: string | null;
+        }[];
+        trace: {
+          workload: string;
+          variable: number;
+          node: string;
+          decision: string;
+          rejected: string[];
+          assignment: Record<string, string>;
+        }[];
+      }>(`constraints?profile=${profile}&scenario=${constraintScenario}`),
   });
   const result = query.data;
   const run = result?.[algorithm];
@@ -560,6 +617,14 @@ export function OptimizationLab() {
           >
             Run optimization
           </Button>
+          <select
+            aria-label="CSP capacity scenario"
+            value={constraintScenario}
+            onChange={(event) => setConstraintScenario(event.target.value)}
+          >
+            <option value="standard">Standard workers</option>
+            <option value="single">One-worker rejection</option>
+          </select>
           <Button
             disabled={constraints.isFetching}
             onClick={() => void constraints.refetch()}
@@ -584,11 +649,47 @@ export function OptimizationLab() {
                 ? "Feasible assignment"
                 : "No feasible assignment"}
             </Badge>
-            <p>
-              {constraints.data.trace
-                .map((step) => `${step.workload} → ${step.node}`)
-                .join(" · ")}
-            </p>
+            <p>{constraints.data.constraints?.join(" · ")}</p>
+            {constraints.data.variables && (
+              <Table
+                headings={[
+                  "Variable",
+                  "CPU (mCPU)",
+                  "Memory (MiB)",
+                  "Domain",
+                  "Assignment",
+                ]}
+                rows={constraints.data.variables.map((row) => [
+                  `${row.workload} #${row.index + 1}`,
+                  row.cpu,
+                  row.memory,
+                  row.domain.join(", ") || "Empty",
+                  row.assigned || "—",
+                ])}
+              />
+            )}
+            <details>
+              <summary>Assignment and rejection trace</summary>
+              <Table
+                headings={[
+                  "Variable",
+                  "Worker",
+                  "Decision",
+                  "Pruned variables",
+                  "Partial assignment",
+                ]}
+                rows={constraints.data.trace.map((row) => [
+                  `${row.workload} #${row.variable + 1}`,
+                  row.node,
+                  row.decision,
+                  row.rejected?.map((index) => Number(index) + 1).join(", ") ||
+                    "—",
+                  Object.entries(row.assignment || {})
+                    .map(([index, node]) => `#${Number(index) + 1}: ${node}`)
+                    .join(", "),
+                ])}
+              />
+            </details>
           </div>
         )}
       </Card>
@@ -737,6 +838,79 @@ export function OptimizationLab() {
               ])}
             />
           </Card>
+          {selected && algorithm === "genetic" && (
+            <Card
+              title="Generation mechanics"
+              description="Actual first offspring in the selected generation transition; two elites survive unchanged."
+            >
+              {selected.reproduction ? (
+                <Table
+                  headings={["Phase", "Observed chromosome or fitness"]}
+                  rows={[
+                    [
+                      "Tournament candidates",
+                      selected.reproduction.tournament_scores
+                        .map((group) => group.join(" / "))
+                        .join(" · "),
+                    ],
+                    [
+                      "Selected parents",
+                      selected.reproduction.parents
+                        .map((chromosome) => chromosome.join(" "))
+                        .join(" · "),
+                    ],
+                    [
+                      `Crossover after gene ${selected.reproduction.split}`,
+                      selected.reproduction.crossover.join(" "),
+                    ],
+                    [
+                      "Changed genes",
+                      selected.reproduction.mutations
+                        .map(
+                          (row) =>
+                            `#${row.gene + 1}: ${row.before} → ${row.after}`,
+                        )
+                        .join(", ") || "No allele changed for this offspring",
+                    ],
+                    [
+                      "Offspring and fitness",
+                      `${selected.reproduction.offspring.join(" ")} · ${selected.reproduction.offspring_fitness}`,
+                    ],
+                    [
+                      "Elite survivors",
+                      selected.reproduction.elites
+                        .map((chromosome) => chromosome.join(" "))
+                        .join(" · "),
+                    ],
+                  ]}
+                />
+              ) : (
+                <Empty title="Generation budget reached" />
+              )}
+            </Card>
+          )}
+          {selected && algorithm === "hill" && (
+            <Card
+              title="Hill climbing neighborhood"
+              description={`Current ${selected.placement.join(" ")} · fitness ${selected.fitness}`}
+            >
+              <Table
+                headings={["Neighbor chromosome", "Fitness", "Decision"]}
+                rows={(selected.neighbors || []).map(([fitness, placement]) => [
+                  placement.join(" "),
+                  fitness,
+                  selected.accepted?.join(",") === placement.join(",")
+                    ? "Accepted improvement"
+                    : "Rejected",
+                ])}
+              />
+              {!selected.accepted && (
+                <p className="padded">
+                  No better one-move neighbor. The search terminates here.
+                </p>
+              )}
+            </Card>
+          )}
           <Card
             title={
               algorithm === "genetic"

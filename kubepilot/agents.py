@@ -12,6 +12,7 @@ from .recovery import Recovery
 from .search import ALGORITHMS, recovery_search
 from .storage import Storage, now
 from .template_recovery import TemplateRecovery
+from .traffic import RateBaseline, traffic_window
 
 
 @dataclass
@@ -103,10 +104,14 @@ class OptimizationAgent:
 
 
 class ConstraintValidationAgent:
-    def solve(self, observations=None):
-        if observations is None:
-            return optimization.solve()
-        return optimization.solve(optimization.lab_workloads(observations), optimization.NODES)
+    def solve(self, observations=None, *, single=False):
+        workloads = (
+            optimization.WORKLOADS
+            if observations is None
+            else optimization.lab_workloads(observations)
+        )
+        nodes = optimization.NODES[:1] if single else optimization.NODES
+        return optimization.solve(workloads, nodes)
 
 
 @dataclass
@@ -151,6 +156,7 @@ class Operations:
         self.verification = VerificationAgent()
         self.snapshot = self.monitor.observe() if kube is None else None
         self.previous_traffic = None
+        self.traffic_baseline = RateBaseline()
         self.active = {}
         for item in reversed(store.recent("incident", 100)):
             if item["state"] == "resolved":
@@ -165,15 +171,16 @@ class Operations:
             snapshot = MonitoringAgent(None).observe()
             snapshot["connection"] = "error"
         traffic = snapshot["traffic"]
+        observed_at = datetime.fromisoformat(snapshot["at"])
         previous = self.previous_traffic
-        self.previous_traffic = traffic
-        if previous and traffic and traffic["requests"] > previous["requests"]:
-            count = traffic["requests"] - previous["requests"]
-            snapshot["traffic_delta"] = dict(
-                error_rate=round(max(0, traffic["errors"] - previous["errors"]) / count * 100, 1),
-                latency=round(max(0, traffic["duration_ms"] - previous["duration_ms"]) / count, 2),
-                requests=count,
-            )
+        self.previous_traffic = (traffic, observed_at) if traffic is not None else None
+        if traffic is not None and previous is not None:
+            last_traffic, last_at = previous
+            window = traffic_window(last_traffic, traffic, (observed_at - last_at).total_seconds())
+            if window:
+                snapshot["traffic_delta"] = window | self.traffic_baseline.observe(
+                    window["requests_per_second"], window["requests"]
+                )
         summary = self.verification.summary(snapshot)
         incidents = self.detection.detect(snapshot)
         if snapshot["connection"] == "live":

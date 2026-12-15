@@ -936,3 +936,7 @@ pre {
     scroll-behavior: auto !important;
   }
 }
+
+.topology-node .rollout-stage {
+  color: var(--orange);
+}

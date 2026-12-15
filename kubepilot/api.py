@@ -161,10 +161,16 @@ def optimize(request: Request, seed: int = 27, profile: Literal["reference", "li
 
 
 @app.get("/api/constraints")
-def constraints(request: Request, profile: Literal["reference", "live"] = "reference"):
+def constraints(
+    request: Request,
+    profile: Literal["reference", "live"] = "reference",
+    scenario: Literal["standard", "single"] = "standard",
+):
     ops = operations(request)
     try:
-        return ops.constraints.solve(ops.snapshot["workloads"] if profile == "live" else None)
+        return ops.constraints.solve(
+            ops.snapshot["workloads"] if profile == "live" else None, single=scenario == "single"
+        )
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
 
@@ -178,6 +184,12 @@ class RecoveryInput(BaseModel):
 class TemplatePreviewInput(BaseModel):
     action: Literal["image", "resources", "configuration", "reschedule"]
     targets: list[Literal["payment", "checkout"]] = Field(min_length=1, max_length=2)
+
+
+class CapacityInput(BaseModel):
+    target: Literal["payment", "checkout"] = "payment"
+    cpu_m: int = Field(ge=1, le=128_000)
+    memory_mib: int = Field(ge=1, le=262_144)
 
 
 class TemplateApplyInput(BaseModel):
@@ -216,6 +228,17 @@ def recovery_state(request: Request):
 def recover(payload: RecoveryInput, request: Request):
     return mutation(
         operations(request).execution.execute, payload.target, payload.approved, payload.dry_run
+    )
+
+
+@app.post("/api/recovery/capacity")
+def simulate_capacity(payload: CapacityInput, request: Request):
+    kube = operations(request).recovery.kube
+    if not kube:
+        raise HTTPException(409, "Connect the lab to check live scheduling capacity.")
+    resources = {"cpu": f"{payload.cpu_m}m", "memory": f"{payload.memory_mib}Mi"}
+    return mutation(
+        kube.capacity_check, payload.target, {"requests": resources, "limits": resources}
     )
 
 

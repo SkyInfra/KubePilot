@@ -11,6 +11,8 @@ minikube -p kubepilot-lab addons enable metrics-server
 minikube -p kubepilot-lab image build -t kubepilot-store:lab demo
 minikube -p kubepilot-lab image build -t kubepilot-store:telemetry demo
 kubectl --context kubepilot-lab apply -f infra/lab.json -f infra/rbac.yaml -f infra/prometheus.yaml
+# After granting the read-only observer role its separate approval:
+kubectl --context kubepilot-lab apply -f infra/capacity-rbac.yaml
 ```
 
 ```sh
@@ -20,7 +22,7 @@ kubectl --context kubepilot-lab -n kubepilot-lab port-forward svc/kubepilot-prom
 ```sh
 mkdir -p artifacts
 lab_credentials_dir=$(mktemp -d)
-.venv/bin/python infra/lab_config.py "$lab_credentials_dir/kubeconfig"
+.venv/bin/python infra/lab_config.py "$lab_credentials_dir/kubeconfig" --capacity
 KUBECONFIG="$lab_credentials_dir/kubeconfig" \
 KUBEPILOT_CONTEXT=kubepilot-lab KUBEPILOT_MUTATIONS=manual \
 KUBEPILOT_DB=sqlite:///artifacts/live.sqlite3 \
@@ -109,4 +111,49 @@ kubectl --context kubepilot-lab -n kubepilot-lab get deployment payment checkout
 kubectl --context kubepilot-lab apply -f infra/lab.json
 kubectl --context kubepilot-lab -n kubepilot-lab rollout status deployment/payment --timeout=60s
 kubectl --context kubepilot-lab -n kubepilot-lab rollout status deployment/checkout --timeout=60s
+```
+
+## Managed launch for a prepared profile
+
+From the repository root:
+
+```sh
+scripts/lab verify
+scripts/lab run
+```
+
+Keep that terminal open. In a second terminal run `scripts/lab health` or `scripts/lab prepare`. The runner reuses the existing profile, starts it if stopped, issues short-lived local credentials, and owns both port forwards and both application processes. After a Mac reboot, open Docker Desktop, wait for the daemon, and use the same commands. The profile, image cache, monitoring volume and local SQLite database persist. If the profile was deleted, use the one-time installation steps rather than provisioning a second cluster.
+
+Use `scripts/lab stop` or Ctrl-C in the runner terminal. The script checks for pending experiments and stops only its own local processes. To stop Kubernetes too, restore any active experiments, verify health, stop the local application, then use `minikube stop -p kubepilot-lab`. If a port belongs to another process, inspect `scripts/lab status` before deciding what to shut down. Logs are under `artifacts/demo-runtime/`.
+
+For an existing lab, install the approved read-only capability once with `kubectl --context kubepilot-lab apply -f infra/capacity-rbac.yaml`. The managed runner uses `infra.lab_config --capacity`. Standalone startup may generate the same two contexts by adding that flag.
+
+## 12-minute delivery plan
+
+| Time | Show live | Observe |
+| --- | --- | --- |
+| 0:00–0:50 | Explain the storefront, KubePilot, and the dedicated namespace | Two applications, one running lab |
+| 0:50–2:00 | Storefront checkout and Command Center CPU/error charts | Eight ready storefront workloads and sampled Prometheus history |
+| 2:00–3:20 | With approval, preview and start a payment outage with enough time to reach recovery | Readiness changes and incident evidence appears |
+| 3:20–4:20 | Switch BFS/DFS on the payment node | Consumers appear in visitation order |
+| 4:20–5:20 | Expand Prolog hypothesis and expert proof | Show the rule premises and confidence boundaries |
+| 5:20–6:40 | Run the search comparison and scrub A* and IDS | Initial/current/goal state, frontier, g/h/f, depth limit, and plan cost |
+| 6:40–7:30 | Run scheduling preflight at 16,000 mCPU for payment | Real headroom blocks the proposal. Compare the 30 mCPU preview without submitting a rollout |
+| 7:30–8:45 | Preview and approve the payment replica restore, then verify readiness and stop | A scoped audit entry and eight ready replicas return |
+| 8:45–10:00 | Compare Hill Climbing neighbors and Genetic Algorithm reproduction and convergence | Live-derived input, simulated output and estimated costs |
+| 10:00–11:00 | Upload a reviewed local OCR screenshot | Contrast raw OCR, normalized signals and source boxes |
+| 11:00–12:00 | Open stored results and the completion audit | Explain the measured rollback, synthetic and real-output OCR, and explicit limits |
+
+### Backup if live infrastructure is unavailable
+
+Continue with the reference planning and optimization modes and use labeled saved screenshots or JSON experiment reports. State when a view is disconnected and identify whether each result is a synthetic experiment or a previously measured lab run. Show the stored rollback audit and OCR artifacts instead of initiating a live fault. The [viva preparation](VIVA_PREPARATION.md) provides concise explanations and typical questions.
+
+### Optional approved rollback replay
+
+The runner deliberately holds a new payment Pod unready with a readiness gate while verifying that the old replica stays available. Run only with operator approval and no pending experiments. It uses the scoped local kubeconfig and restores the emergency stop.
+
+```sh
+lab_credentials_dir=$(cat artifacts/demo-runtime/credentials-dir)
+KUBECONFIG="$lab_credentials_dir/kubeconfig" \
+  .venv/bin/python -m infra.verify_rollback --approved-live --output artifacts/live-rollback.json
 ```

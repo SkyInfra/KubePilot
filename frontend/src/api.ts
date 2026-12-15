@@ -90,6 +90,8 @@ export type Search = {
     h: number;
     f: number;
     frontier: string[][];
+    frontier_details: { state: string[]; g: number; h: number; f: number }[];
+    path: string[][];
     limit: number | null;
   }[];
 };
@@ -129,6 +131,16 @@ export type Placement = {
     feasible_average?: number | null;
     feasible_share?: number;
     population?: number[];
+    reproduction?: {
+      parents: number[][];
+      tournament_scores: number[][];
+      split: number;
+      crossover: number[];
+      offspring: number[];
+      mutations: { gene: number; before: number; after: number }[];
+      elites: number[][];
+      offspring_fitness: number;
+    };
     neighbors?: [number, number[]][];
     accepted?: number[];
   }[];

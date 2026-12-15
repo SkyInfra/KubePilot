@@ -68,3 +68,22 @@ def test_live_demand_and_usage_support_the_same_constraint_engine():
     assert placement[0] != placement[1]
     assert sum(row["cpu"] for row in usage(placement, workloads, NODES)) == 126
     assert sum(row["memory"] for row in usage(placement, workloads, NODES)) == 96
+
+
+def test_generation_trace_records_tournament_crossover_mutation_and_survival():
+    _, history = genetic(INITIAL, 27, generations=8)
+    assert len(history) == 9 and "reproduction" not in history[-1]
+    traced_changes = 0
+    for present, following in zip(history[:-1], history[1:], strict=True):
+        trace = present["reproduction"]
+        assert trace["elites"] == present["chromosomes"][:2]
+        assert all(elite in following["chromosomes"] for elite in trace["elites"])
+        a, b = trace["parents"]
+        assert trace["crossover"] == a[: trace["split"]] + b[trace["split"] :]
+        assert trace["offspring"] in following["chromosomes"]
+        for mutation in trace["mutations"]:
+            index = mutation["gene"]
+            assert trace["crossover"][index] == mutation["before"]
+            assert trace["offspring"][index] == mutation["after"]
+        traced_changes += len(trace["mutations"])
+    assert traced_changes > 0

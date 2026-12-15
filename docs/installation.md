@@ -26,7 +26,7 @@ Use a dedicated kubeconfig populated with a short-lived namespace service accoun
 
 ```sh
 lab_credentials_dir=$(mktemp -d)
-.venv/bin/python infra/lab_config.py "$lab_credentials_dir/kubeconfig"
+.venv/bin/python infra/lab_config.py "$lab_credentials_dir/kubeconfig" --capacity
 KUBECONFIG="$lab_credentials_dir/kubeconfig" \
 KUBEPILOT_CONTEXT=kubepilot-lab KUBEPILOT_MUTATIONS=manual \
 .venv/bin/uvicorn kubepilot.api:app --host 127.0.0.1 --port 8000
@@ -63,3 +63,5 @@ kubectl --context kubepilot-lab -n kubepilot-lab port-forward svc/kubepilot-prom
 ```
 
 Prometheus stores history in a lab PVC with a seven-day and 200 MB retention target. The separate exporter reads only namespaced Kubernetes Pod Metrics. The gateway exposes counters and a latency histogram. Command Center queries fixed expressions through the local port forward. Portal history retains gaps for absent observations. CPU and memory can fall back to recent Kubernetes Metrics API observations during a Prometheus outage.
+
+For the approved capacity observer, apply the separately scoped RBAC manifest once with `kubectl --context kubepilot-lab apply -f infra/capacity-rbac.yaml` before generating a kubeconfig with `--capacity`. Use `scripts/lab run` to manage the existing profile and its local application processes.

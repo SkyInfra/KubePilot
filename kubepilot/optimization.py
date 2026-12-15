@@ -113,20 +113,49 @@ def solve(workloads=WORKLOADS, nodes=NODES, *, spread=False) -> dict:
                 for i, values in remaining.items()
                 if i != variable
             }
-            trace.append(
-                {
-                    "workload": workloads[variable].name,
-                    "node": nodes[selected].name,
-                    "remaining": {str(i): list(values) for i, values in pruned.items()},
-                }
-            )
+            row = {
+                "workload": workloads[variable].name,
+                "variable": variable,
+                "node": nodes[selected].name,
+                "assignment": {str(i): nodes[n].name for i, n in assignment.items()},
+                "remaining": {str(i): list(values) for i, values in pruned.items()},
+                "rejected": [str(i) for i, values in pruned.items() if not values],
+                "decision": "",
+            }
+            if len(trace) < 100:
+                trace.append(row)
             if all(pruned.values()) and (result := backtrack(pruned)) is not None:
+                row["decision"] = "Accepted"
                 return result
+            row["decision"] = "Rejected: empty domain" if row["rejected"] else "Backtracked"
             del assignment[variable]
         return None
 
     result = backtrack(options)
-    return {"assignment": result, "domains": options, "trace": trace}
+    variables = [
+        {
+            "index": i,
+            "workload": item.name,
+            "cpu": item.cpu,
+            "memory": item.memory,
+            "domain": [nodes[node].name for node in options[i]],
+            "assigned": nodes[result[i]].name if result is not None else None,
+        }
+        for i, item in enumerate(workloads)
+    ]
+    return {
+        "assignment": result,
+        "domains": options,
+        "trace": trace,
+        "variables": variables,
+        "constraints": [
+            "CPU capacity",
+            "Memory capacity",
+            "Minimum replicas",
+            "Replica anti-affinity",
+            "Allowed workers",
+        ],
+    }
 
 
 def lab_workloads(rows):
@@ -253,6 +282,7 @@ def genetic(
                 fitness=scores[0],
                 average=round(sum(scores) / len(scores), 4),
                 population=scores,
+                chromosomes=ranked,
             )
         )
         if generation == generations:
@@ -260,14 +290,30 @@ def genetic(
         # Preserve the best two and fill the remaining slots with tournament offspring.
         population = ranked[:2]
         while len(population) < len(ranked):
-            left = max(rng.sample(ranked, 3), key=score)
-            right = max(rng.sample(ranked, 3), key=score)
+            contenders = (rng.sample(ranked, 3), rng.sample(ranked, 3))
+            left, right = (max(group, key=score) for group in contenders)
             split = rng.randrange(1, len(options)) if len(options) > 1 else 1
             child = left[:split] + right[split:]
-            population.append(
-                tuple(
-                    rng.choice(options[i]) if rng.random() < 0.12 else gene
-                    for i, gene in enumerate(child)
-                )
+            offspring = tuple(
+                rng.choice(options[i]) if rng.random() < 0.12 else gene
+                for i, gene in enumerate(child)
             )
+            if len(population) == 2:
+                history[-1]["reproduction"] = {
+                    "parents": [left, right],
+                    "tournament_scores": [
+                        [score(candidate) for candidate in group] for group in contenders
+                    ],
+                    "split": split,
+                    "crossover": child,
+                    "offspring": offspring,
+                    "mutations": [
+                        {"gene": index, "before": before, "after": after}
+                        for index, (before, after) in enumerate(zip(child, offspring, strict=True))
+                        if before != after
+                    ],
+                    "elites": ranked[:2],
+                    "offspring_fitness": score(offspring),
+                }
+            population.append(offspring)
     raise AssertionError("Generation loop did not terminate")

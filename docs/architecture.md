@@ -18,6 +18,8 @@ flowchart LR
   O --> V[Tesseract and OpenCV]
   O --> R[Recovery and verification]
   R --> K
+  R --> C[Capacity preflight]
+  C -->|Read-only identity| K
 ```
 
 ## Data and agents
@@ -36,6 +38,7 @@ The incident detection agent evaluates readiness, container reasons, configured 
 | `GET /api/knowledge` | Fixed inference queries and explanations |
 | `GET /api/optimization`, `GET /api/constraints` | Placement experiments and constraint traces |
 | `GET/POST /api/recovery`, `POST /api/emergency-stop` | Replica recovery, audit, dry run, approval and stop control |
+| `POST /api/recovery/capacity` | Non-mutating capacity comparison against real pod reservations, node allocatable and quota |
 | `POST /api/recovery/template/preview`, `POST /api/recovery/template/apply` | Short-lived generation-pinned Deployment rollout plans and readiness verification |
 | `POST /api/chaos`, `POST /api/cleanup` | Time-bounded outage and baseline restoration |
 | `POST /api/vision` | Raw PNG, JPEG, or WebP screenshot analysis |
@@ -48,3 +51,10 @@ Full request and response documentation is available at the local FastAPI `/docs
 The server uses the dedicated context and requires TLS on a loopback Kubernetes API. The namespace Role allows scoped reads. Scale writes are limited to payment, Redis and five experiment workers. Template patches are limited to payment and checkout, with strict identity and field checks. Writes require a healthy target identity check, expected replicas, resource version, an allowlisted transition, a resource envelope check on scale-up, and Kubernetes server-side dry run. Template plans check providers, use the version-controlled baseline, expire after two minutes, and can be applied once. The approval is bound to Deployment UID and generation. A failed rolling replacement may roll back its restart marker. Emergency stop can pause validation while rollout readiness is being observed. Use one backend worker with the SQLite database.
 
 Experiments record cleanup intent before applying their scale change. Cleanup has bounded retries, and the emergency stop blocks initiating new mutations while preserving baseline restoration. After a manual stop or a failed check, inspect the audit log before retrying. Keep both dev services bound to localhost. Uploads are limited by size and format. OCR output is untrusted and has no connection to the write endpoints. Redaction covers recognized patterns and should be treated as best effort.
+
+
+## Scheduling preflight
+
+KubePilot counts CPU and memory requests of assigned, non-terminal Pods, including init containers and overhead, against the node’s allocatable budget. The separate observer also reads namespace ResourceQuota and LimitRange. Candidate nodes must be ready and schedulable, match node selectors and required node affinity, and tolerate the node’s scheduling taints. Rollout checks account for surge, minimum availability, and pod slots. Unsupported scheduler policies fail closed. The result is advisory until admission and scheduling; a fresh result is required immediately before an approved write.
+
+The observer is a separate read-only credential. The actuator only has namespaced, explicitly named Deployment writes. Backend responses expose aggregate capacity, not Pod manifests from other namespaces.

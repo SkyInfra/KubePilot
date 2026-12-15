@@ -130,9 +130,14 @@ def detect(snapshot):
             facts.add("cpu_overload")
         if (workload["memory_percent"] or 0) >= snapshot["thresholds"]["memory"]:
             facts.add("memory_pressure")
-        if name == "gateway" and (snapshot.get("traffic_delta") or {}).get("error_rate", 0) >= 10:
+        if (
+            name == "gateway"
+            and ((snapshot.get("traffic_delta") or {}).get("error_rate") or 0) >= 10
+        ):
             facts.add("traffic_error_anomaly")
-        if name == "gateway" and (snapshot.get("traffic_delta") or {}).get("requests", 0) >= 10:
+        if name == "gateway" and (snapshot.get("traffic_delta") or {}).get(
+            "traffic_volume_anomaly"
+        ):
             facts.add("traffic_volume_anomaly")
         if facts:
             relevant = facts & {

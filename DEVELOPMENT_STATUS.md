@@ -24,8 +24,12 @@ All eight bounded fault scenarios produced the expected live evidence and comple
 
 The three labeled synthetic terminal OCR fixtures produced zero character and word errors and recognized all three expected labels in the recorded run. Broader screenshot layouts and noisy images still require a representative evaluation corpus.
 
-## Demonstration readiness and remaining work
+## Final engineering validation
 
-The invalid-image experiment detected payment drift in 1.004 s. Native Kubernetes kept one available replica during the eight-second observation window with the invalid declared image. The approved image restore verified in 1.034 s. The ordered configuration rollout verified payment and checkout in 2.085 s after approval. The emergency stop was re-enabled after the scoped tests.
+The approved live payment rollback retained one available Pod while a replacement Pod remained unready behind a temporary readiness gate. The audit recorded validation, application, failure, rollback application and verified readiness. Rollback verification took 4.726 seconds, the original template was restored, and the previous emergency-stop state was re-established.
 
-The expanded OCR benchmark uses 33 labeled synthetic fixtures. See [experiment methodology](docs/experiments.md), [demonstration guide](docs/DEMONSTRATION_GUIDE.md), and [requirement audit](docs/COMPLETION_AUDIT.md). Remaining work includes cluster-wide recovery feasibility, a live rollback failure trial, observed network edges and traffic baselining, representative real-world OCR samples, and the other partial items in the audit.
+The read-only observer measured 8,000 mCPU and 7,934 MiB allocatable. With current reservations, a 16,000 mCPU surge proposal was rejected and a 30 mCPU proposal fit. Capacity allowance remains an observation, with admission and scheduling authoritative. The managed local lifecycle passed startup, health, stop and restart on the existing profile.
+
+Six screenshots with manually verified references of real local output measured 3.06% character error and 12.64% word error. The 33-image synthetic corpus measured 0.41% character error and 2.70% word error. Results are separate; the real-output Prometheus capture had no firing alerts.
+
+See the [completion audit](docs/COMPLETION_AUDIT.md), [demonstration guide](docs/DEMONSTRATION_GUIDE.md) and [viva preparation](docs/VIVA_PREPARATION.md). The final audit lists five implemented modules with partial coverage, including live network-edge tracing, broader automatic recovery and scheduler policies, statistical repeat trials, and wider real-world visual evidence.

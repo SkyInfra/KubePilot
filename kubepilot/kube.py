@@ -8,6 +8,7 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.utils.quantity import parse_quantity
 
 from . import config as settings
+from .capacity import capacity_report
 from .template_recovery import FIELD_GROUPS, ROLLOUT_MARKER, TARGETS, DeploymentState
 
 
@@ -31,6 +32,56 @@ class Kubernetes:
         self.apps = client.AppsV1Api(kube)
         self.core = client.CoreV1Api(kube)
         self.custom = client.CustomObjectsApi(kube)
+        self.observer = None
+        contexts, _ = config.list_kube_config_contexts()
+        if any(entry["name"] == "kubepilot-capacity" for entry in contexts):
+            observer = config.new_client_from_config(
+                context="kubepilot-capacity", persist_config=False
+            )
+            if (
+                observer.configuration.host != kube.configuration.host
+                or not observer.configuration.verify_ssl
+            ):
+                raise ValueError("The capacity identity must read the same TLS lab API.")
+            self.observer = client.CoreV1Api(observer)
+
+    def capacity_check(self, target, proposal=None, *, scale_up=False):
+        if self.observer is None:
+            raise ValueError("Configure the separate read-only capacity identity.")
+        if scale_up and target in settings.TARGETS:
+            deployment = self.apps.read_namespaced_deployment(
+                target, settings.NAMESPACE, _request_timeout=4
+            )
+        else:
+            deployment = self.deployment_for_template(target)
+        namespace = settings.NAMESPACE
+        try:
+            dataset = [
+                self.observer.list_node(_request_timeout=4),
+                self.observer.list_pod_for_all_namespaces(
+                    field_selector="status.phase!=Succeeded,status.phase!=Failed",
+                    _request_timeout=4,
+                ),
+                self.observer.list_namespaced_resource_quota(namespace, _request_timeout=4),
+                self.observer.list_namespaced_limit_range(namespace, _request_timeout=4),
+            ]
+        except ApiException as error:
+            raise ValueError(
+                "The read-only capacity identity could not observe the lab."
+            ) from error
+        serialize = self.apps.api_client.sanitize_for_serialization
+        return capacity_report(
+            *(serialize(group)["items"] for group in dataset),
+            serialize(deployment),
+            proposal,
+            scale_up=scale_up,
+        )
+
+    def require_capacity(self, target, proposal=None, *, scale_up=False):
+        report = self.capacity_check(target, proposal, scale_up=scale_up)
+        if not report["allowed"]:
+            raise ValueError("Capacity rejected: " + " ".join(report["reasons"]))
+        return report
 
     def service_metrics(self, name, **call):
         try:
@@ -62,7 +113,7 @@ class Kubernetes:
         except ApiException:
             metrics = {"items": []}
         try:
-            nodes = self.core.list_node(**call).items
+            nodes = self.observer.list_node(**call).items if self.observer is not None else []
         except ApiException:
             nodes = []
         traffic = self.service_metrics("gateway", **call)
@@ -236,6 +287,8 @@ class Kubernetes:
         if deployment.spec.replicas != expected:
             raise ValueError("Replica count changed. Refresh the plan.")
         if desired:
+            if target in settings.TARGETS:
+                self.require_capacity(target, scale_up=True)
             containers = deployment.spec.template.spec.containers
             for resource, multiplier, ceiling in (
                 ("cpu", 1000, 16000 if target == "fault-capacity" else 250),

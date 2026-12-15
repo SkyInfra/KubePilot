@@ -23,6 +23,9 @@ class FakeKubernetes:
     def ready(self, target, replicas):
         return replicas == 1
 
+    def require_capacity(self, target, proposal):
+        return {"allowed": True}
+
     def template_state(self, name):
         return self.state[name]
 
@@ -106,3 +109,24 @@ def test_recovery_resource_envelope_checks_both_dimensions():
                 }
             }
         )
+
+
+def test_rollout_retries_conflicts_at_most_three_times(monkeypatch):
+    from kubernetes.client.exceptions import ApiException
+
+    from kubepilot.kube import Kubernetes
+
+    live = object.__new__(Kubernetes)
+    observed = DeploymentState("lab-payment", 4, "7", {}, {})
+    monkeypatch.setattr(live, "template_state", lambda target: observed)
+    calls = []
+
+    class Conflict:
+        def patch_namespaced_deployment(self, *args, **kwargs):
+            calls.append(args)
+            raise ApiException(status=409)
+
+    live.apps = Conflict()
+    with pytest.raises(RuntimeError, match="rejected"):
+        live.patch_template("payment", observed, {}, "restart")
+    assert len(calls) == 3

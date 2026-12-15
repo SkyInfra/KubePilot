@@ -18,9 +18,11 @@ SIGNALS = {
     "CrashLoopBackOff": r"crash\s*loop\s*back\s*off",
     "ImagePullBackOff": r"(?:image\s*pull\s*back\s*off|err\s*image\s*pull)",
     "OOMKilled": r"oom\s*killed",
-    "Docker failure": r"docker daemon|failed to solve",
-    "CI/CD failure": r"process completed with exit code [1-9]|pipeline failed",
+    "Docker failure": r"docker daemon|failed to solve|no such image",
+    "CI/CD failure": r"process completed with exit code [1-9]|pipeline failed|ruff[^\n]*\n[\s\S]*?found [1-9]\d* errors?",
     "Grafana alert": r"grafana|alerting",
+    "Application error": r"http\s+[45]\d\d",
+    "Prometheus alert": r'(?i)/api/v1/alerts[\s\S]*?"firing"',
     "Cloud warning": r"quota exceeded|accessdenied|permission denied",
 }
 SENSITIVE = re.compile(

@@ -3,7 +3,7 @@
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from heapq import heappop, heappush
+from heapq import heappop, heappush, nsmallest
 from itertools import count
 from time import perf_counter
 
@@ -64,11 +64,22 @@ def search(
                 continue
             depth = len(actions)
             h = heuristic(state) if algorithm == "A*" else 0
-            pending = (
-                [item[2][0] for item in heap[:30]]
-                if weighted
-                else [item[0] for item in list(frontier)[:30]]
-            )
+            if weighted:
+                valid_entries = (item for item in heap if item[2][3] == best[item[2][0]])
+                pending = [entry for _, _, entry in nsmallest(30, valid_entries)]
+            else:
+                pending = list(frontier if algorithm == "BFS" else reversed(frontier))[:30]
+            pending_details = []
+            for pending_state, _, _, pending_cost in pending:
+                estimate = heuristic(pending_state) if algorithm == "A*" else 0
+                pending_details.append(
+                    {
+                        "state": pending_state,
+                        "g": pending_cost,
+                        "h": estimate,
+                        "f": pending_cost + estimate,
+                    }
+                )
             trace.append(
                 dict(
                     state=state,
@@ -77,7 +88,9 @@ def search(
                     g=cost,
                     h=h,
                     f=cost + h,
-                    frontier=pending,
+                    frontier=[item[0] for item in pending],
+                    frontier_details=pending_details,
+                    path=path,
                     limit=limit,
                 )
             )

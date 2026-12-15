@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CapacityCheck } from "./capacity-check";
 import { TemplateRecovery } from "./template-recovery";
 import { Download, ShieldCheck, UploadCloud } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -291,6 +292,7 @@ export function ControlsPage({
           connected={data.connection === "live"}
         />
       )}
+      {!chaos && <CapacityCheck connected={data.connection === "live"} />}
       {!chaos && (
         <div className="dashboard-grid">
           <Card

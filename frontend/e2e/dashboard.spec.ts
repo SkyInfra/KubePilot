@@ -32,14 +32,17 @@ test("all dashboard routes and mobile navigation", async ({ page }) => {
   ).toBeVisible();
   for (const name of screens) await navigate(page, name);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Open navigation" }).click();
-  await navigate(page, "Command Center");
-  await expect(
-    page.getByRole("button", { name: "Open navigation" }),
-  ).toBeVisible();
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(390);
+  for (const title of screens) {
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await navigate(page, title);
+    await expect(
+      page.getByRole("button", { name: "Open navigation" }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      title,
+    ).toBeLessThanOrEqual(390);
+  }
   expect(errors).toEqual([]);
 });
 
@@ -180,6 +183,12 @@ test("live-demand placement and scoped rollout preview", async ({ page }) => {
     .getByRole("slider", { name: "Select optimization step" })
     .fill("4");
   await expect(page.getByText("Generation 4", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Generation mechanics" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "Elite survivors" }),
+  ).toBeVisible();
 
   await navigate(page, "Autonomous Recovery");
   await page
@@ -195,4 +204,35 @@ test("live-demand placement and scoped rollout preview", async ({ page }) => {
       page.getByRole("button", { name: "Approve rollout" }),
     ).toBeDisabled();
   }
+});
+
+test("live capacity rejection and model CSP expose their blocking constraints", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await navigate(page, "Autonomous Recovery");
+  await page.getByRole("button", { name: "Check capacity" }).click();
+  await expect(
+    page.getByText("Capacity rejected", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/1 additional pod\(s\) required, 0 fit/),
+  ).toBeVisible();
+  await page.getByRole("spinbutton", { name: "CPU (mCPU)" }).fill("30");
+  await page.getByRole("button", { name: "Check capacity" }).click();
+  await expect(
+    page.getByText("Capacity feasible", { exact: true }),
+  ).toBeVisible();
+  await navigate(page, "Resource Optimization");
+  await page
+    .getByRole("combobox", { name: "CSP capacity scenario" })
+    .selectOption("single");
+  await page.getByRole("button", { name: "Solve constraints" }).click();
+  await expect(
+    page.getByText("No feasible assignment", { exact: true }),
+  ).toBeVisible();
+  await page.getByText("Assignment and rejection trace").click();
+  await expect(
+    page.getByRole("cell", { name: "Rejected: empty domain" }).first(),
+  ).toBeVisible();
 });
