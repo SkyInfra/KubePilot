@@ -1,0 +1,174 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubepilot-prometheus
+  namespace: kubepilot-lab
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 10s
+      scrape_timeout: 4s
+    scrape_configs:
+      - job_name: kubepilot-gateway
+        metrics_path: /prometheus
+        static_configs:
+          - targets: [gateway.kubepilot-lab.svc:8080]
+      - job_name: kubepilot-pods
+        static_configs:
+          - targets: [metrics-exporter.kubepilot-lab.svc:8080]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubepilot-prometheus
+  namespace: kubepilot-lab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kubepilot-prometheus
+  template:
+    metadata:
+      labels:
+        app: kubepilot-prometheus
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=7d
+            - --storage.tsdb.retention.size=200MB
+            - --query.timeout=5s
+            - --query.max-concurrency=4
+          ports:
+            - containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9090
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: history
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: kubepilot-prometheus
+        - name: history
+          persistentVolumeClaim:
+            claimName: kubepilot-prometheus
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kubepilot-prometheus
+  namespace: kubepilot-lab
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubepilot-prometheus
+  namespace: kubepilot-lab
+spec:
+  selector:
+    app: kubepilot-prometheus
+  ports:
+    - port: 9090
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubepilot-metrics-exporter
+  namespace: kubepilot-lab
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubepilot-metrics-exporter
+  namespace: kubepilot-lab
+rules:
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubepilot-metrics-exporter
+  namespace: kubepilot-lab
+subjects:
+  - kind: ServiceAccount
+    name: kubepilot-metrics-exporter
+    namespace: kubepilot-lab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubepilot-metrics-exporter
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metrics-exporter
+  namespace: kubepilot-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: metrics-exporter
+  template:
+    metadata:
+      labels:
+        app: metrics-exporter
+    spec:
+      serviceAccountName: kubepilot-metrics-exporter
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: exporter
+          image: kubepilot-store:telemetry
+          imagePullPolicy: Never
+          env: [{name: ROLE, value: metrics-exporter}]
+          ports: [{containerPort: 8080}]
+          resources:
+            requests: {cpu: 15m, memory: 24Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metrics-exporter
+  namespace: kubepilot-lab
+spec:
+  selector:
+    app: metrics-exporter
+  ports:
+    - port: 8080

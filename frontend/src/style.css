@@ -749,6 +749,9 @@ th {
   width: fit-content;
   max-width: 100%;
 }
+.ocr-image img {
+  width: 100%;
+}
 .ocr-image span {
   position: absolute;
   border: 1px solid var(--orange);

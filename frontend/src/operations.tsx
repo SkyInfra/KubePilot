@@ -372,6 +372,8 @@ export function Diagnostics() {
   const [original, setOriginal] = useState("");
   const [dragging, setDragging] = useState(false);
   const [showBoxes, setShowBoxes] = useState(true);
+  const [zoom, setZoom] = useState(100);
+  const [rawText, setRawText] = useState(false);
   useEffect(() => {
     if (!file) return;
     const url = URL.createObjectURL(file);
@@ -389,6 +391,8 @@ export function Diagnostics() {
   const choose = (input?: File) => {
     if (input) {
       setFile(input);
+      setZoom(100);
+      setRawText(false);
       ocr.reset();
     }
   };
@@ -455,13 +459,34 @@ export function Diagnostics() {
             title="Processed screenshot"
             description={
               result
-                ? `${result.boxes.length} recognized words · ${result.redactions} lines redacted`
+                ? `${result.preprocessing} · ${result.boxes.length} words · ${result.redactions} lines redacted`
                 : undefined
+            }
+            action={
+              result && (
+                <select
+                  aria-label="Screenshot zoom"
+                  value={zoom}
+                  onChange={(event) => setZoom(Number(event.target.value))}
+                >
+                  <option value={100}>Fit</option>
+                  <option value={150}>150%</option>
+                  <option value={200}>200%</option>
+                  <option value={300}>300%</option>
+                </select>
+              )
             }
           >
             {result ? (
               <div className="preview">
-                <div className="ocr-image">
+                <div
+                  className="ocr-image"
+                  style={
+                    zoom === 100
+                      ? undefined
+                      : { width: `${zoom}%`, maxWidth: "none" }
+                  }
+                >
                   <img
                     src={`data:image/png;base64,${result.processed}`}
                     alt="Processed screenshot with sensitive lines redacted"
@@ -491,9 +516,22 @@ export function Diagnostics() {
         <div className="dashboard-grid">
           <Card
             title="Extracted text"
-            description={`Average confidence · ${value(result.confidence, "%")}`}
+            description={`Average confidence · ${value(result.confidence, "%")} · ${result.elapsed_ms} ms`}
+            action={
+              <select
+                aria-label="Extracted text version"
+                value={rawText ? "raw" : "normalized"}
+                onChange={(event) => setRawText(event.target.value === "raw")}
+              >
+                <option value="normalized">Normalized</option>
+                <option value="raw">Original OCR</option>
+              </select>
+            }
           >
-            <pre>{result.text || "No text recognized."}</pre>
+            <pre>
+              {(rawText ? result.raw_text : result.text) ||
+                "No text recognized."}
+            </pre>
           </Card>
           <Card
             title="Diagnostic evidence"
@@ -512,6 +550,22 @@ export function Diagnostics() {
                   ? `Matching observations · ${result.live_matches.join(", ")}`
                   : "No matching live workload observation."}
               </p>
+              {!!result.findings?.length && (
+                <Table
+                  headings={[
+                    "Kubernetes reason",
+                    "Workload",
+                    "Ready",
+                    "Evidence",
+                  ]}
+                  rows={result.findings.map((item) => [
+                    item.reason,
+                    item.workload ?? "—",
+                    item.readiness ?? "—",
+                    item.evidence,
+                  ])}
+                />
+              )}
               {result.expert.map((row) => (
                 <div key={row.rule}>
                   <strong>{label(row.conclusion)}</strong>

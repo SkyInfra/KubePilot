@@ -93,9 +93,17 @@ test("real screenshot OCR and a processed preview", async ({ page }) => {
     page.getByAltText("Processed screenshot with sensitive lines redacted"),
   ).toBeVisible();
   await expect(
-    page.getByText("CrashLoopBackOff", { exact: true }),
+    page.getByRole("cell", { name: "CrashLoopBackOff", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".ocr-image span").first()).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Screenshot zoom" })
+    .selectOption("200");
+  await expect(page.locator(".ocr-image")).toHaveCSS("max-width", "none");
+  await page
+    .getByRole("combobox", { name: "Extracted text version" })
+    .selectOption("raw");
+  await expect(page.locator("pre")).toContainText("CrashLoopBackOff");
   await page.getByLabel("Show OCR bounds").uncheck();
   await expect(page.locator(".ocr-image span")).toHaveCount(0);
 });
@@ -104,15 +112,29 @@ test("live chart, topology and recovery dry run", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("Lab connected")).toBeVisible();
   await expect(page.locator(".recharts-area").first()).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Metric", exact: true })
+    .selectOption("requests");
+  await expect(
+    page.getByText("Prometheus history · dedicated Kubernetes lab"),
+  ).toBeVisible();
+  await expect(page.locator(".recharts-area").first()).toBeVisible();
   await navigate(page, "Infrastructure Topology");
   await page.locator(".react-flow__node").filter({ hasText: "redis" }).click();
   await page.getByRole("button", { name: "Run traversal" }).click();
   await expect(page.getByText(/Visit order · redis → cart/)).toBeVisible();
   await navigate(page, "Chaos Engineering");
   await page.getByRole("button", { name: "Validate dry run" }).click();
-  await expect(
-    page.getByRole("button", { name: "Approve experiment" }),
-  ).toBeEnabled();
+  const recoveryState = await (await page.request.get("/api/recovery")).json();
+  const approval = page.getByRole("button", { name: "Approve experiment" });
+  if (recoveryState.stopped || recoveryState.mode === "disabled") {
+    await expect(approval).toBeDisabled();
+    await expect(
+      page.getByText("validated", { exact: true }).first(),
+    ).toBeVisible();
+    return;
+  }
+  await expect(approval).toBeEnabled();
   await page.getByRole("button", { name: "Approve experiment" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();

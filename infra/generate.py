@@ -93,7 +93,11 @@ def manifests():
         )
         container = {
             "name": name,
-            "image": "redis:7.4-alpine" if name == "redis" else "kubepilot-store:lab",
+            "image": "redis:7.4-alpine"
+            if name == "redis"
+            else "kubepilot-store:telemetry"
+            if name == "gateway"
+            else "kubepilot-store:lab",
             "imagePullPolicy": "IfNotPresent" if name == "redis" else "Never",
             "ports": [{"containerPort": port}],
             "readinessProbe": {**probe, "periodSeconds": 3},

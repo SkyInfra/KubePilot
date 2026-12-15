@@ -52,3 +52,14 @@ Use port 5173 for KubePilot, 8000 for FastAPI, and 8080 for the storefront. Exam
 | Prolog unavailable | Run `swipl --version` in the backend environment |
 | Workload fails to start | Inspect `kubectl --context kubepilot-lab -n kubepilot-lab get pods` and the specific pod's events |
 | Kubernetes rejects a plan | Refresh observations, inspect the audit log, and validate a fresh dry run |
+
+## Prometheus history
+
+```sh
+minikube -p kubepilot-lab image build -t kubepilot-store:telemetry demo
+kubectl --context kubepilot-lab apply -f infra/lab.json -f infra/prometheus.yaml
+kubectl --context kubepilot-lab -n kubepilot-lab rollout status deployment/kubepilot-prometheus
+kubectl --context kubepilot-lab -n kubepilot-lab port-forward svc/kubepilot-prometheus 9090:9090 --address 127.0.0.1
+```
+
+Prometheus stores history in a lab PVC with a seven-day and 200 MB retention target. The separate exporter reads only namespaced Kubernetes Pod Metrics. The gateway exposes counters and a latency histogram. Command Center queries fixed expressions through the local port forward. Portal history retains gaps for absent observations. CPU and memory can fall back to recent Kubernetes Metrics API observations during a Prometheus outage.

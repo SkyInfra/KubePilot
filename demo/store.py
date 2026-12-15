@@ -8,6 +8,9 @@ import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
+
+from telemetry import BUCKETS, gateway_exposition, pod_metrics
 
 ROLE = os.getenv("ROLE", "frontend")
 PRODUCTS = [
@@ -33,6 +36,7 @@ request('products', 'GET');
 </script></html>"""
 LOCK = threading.Lock()
 STATS = {"requests": 0, "errors": 0, "duration_ms": 0.0}
+DURATION_BUCKETS = [0] * len(BUCKETS)
 PROCESS_SAMPLE = (time.monotonic(), time.process_time())
 
 
@@ -83,15 +87,44 @@ class Handler(BaseHTTPRequestHandler):
         started = time.monotonic()
         code = 200
         payload = None
+        if method == "GET" and (
+            (ROLE == "metrics-exporter" and self.path == "/metrics")
+            or (ROLE == "gateway" and self.path == "/prometheus")
+        ):
+            try:
+                if ROLE == "metrics-exporter":
+                    metrics = pod_metrics()
+                else:
+                    with LOCK:
+                        metrics = gateway_exposition(STATS, DURATION_BUCKETS)
+            except (OSError, ValueError, KeyError):
+                self.send_error(503)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+            self.send_header("Content-Length", str(len(metrics)))
+            self.end_headers()
+            self.wfile.write(metrics)
+            return
         try:
             code, payload = self.route(method)
+        except HTTPError as error:
+            code = error.code
+            payload = {
+                "error": "A storefront dependency rejected the request."
+                if code < 500
+                else "A storefront dependency did not respond."
+            }
         except (OSError, ValueError):
             code, payload = 503, {"error": "A storefront dependency did not respond."}
         if ROLE == "gateway" and self.path in ("/products", "/cart", "/checkout"):
             with LOCK:
                 STATS["requests"] += 1
                 STATS["errors"] += int(code >= 500)
-                STATS["duration_ms"] += (time.monotonic() - started) * 1000
+                elapsed = time.monotonic() - started
+                STATS["duration_ms"] += elapsed * 1000
+                for index, threshold in enumerate(BUCKETS):
+                    DURATION_BUCKETS[index] += int(elapsed <= threshold)
         body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         self.send_response(code)
         self.send_header(

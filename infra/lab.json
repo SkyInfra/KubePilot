@@ -152,7 +152,7 @@
             "containers": [
               {
                 "name": "gateway",
-                "image": "kubepilot-store:lab",
+                "image": "kubepilot-store:telemetry",
                 "imagePullPolicy": "Never",
                 "ports": [
                   {

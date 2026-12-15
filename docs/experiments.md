@@ -52,3 +52,11 @@ The OCR evaluation computes character and word error rates with edit distance an
 A search state is the sorted tuple of failed workloads. A transition restores one service once its failed providers are restored. The normal action costs two units, and the alternative reconciliation of the last workload costs five. A* estimates two times the number of remaining failures. Since each action restores at most one workload and costs at least two, this estimate is admissible. Search results report generated and expanded states, path cost, plan length, duration, and peak frontier entries.
 
 Placement chromosomes assign each replica to a synthetic worker. Fitness rewards lower active-node cost and strongly penalizes infeasibility. Per-node hourly prices are $0.06, $0.09, and $0.12. Hill Climbing considers single-gene neighbors and accepts strict improvement. The Genetic Algorithm uses seeded initialization, tournament parent selection, one-point crossover, per-gene mutation, and a two-member elite. The CSP solver uses minimum remaining values, forward checking, backtracking, CPU and memory limits, placement rules, and replica anti-affinity.
+
+## OCR recognition evaluation
+
+```sh
+.venv/bin/python -m kubepilot.evaluation artifacts/ocr-evaluation-v2 --record-db sqlite:///artifacts/live.sqlite3
+```
+
+The evaluation renders 33 labeled synthetic screenshots from 11 text cases across clear, light, and compact low-contrast styles. It includes clean terminal controls, Kubernetes status tables, Docker failures, CI failures, and monitoring alerts. The evaluator compares raw redacted OCR with each transcript and evaluates extracted categories separately. The recorded run had 0.41% character error, 2.70% word error, 100% exact category matching, and 270.9 ms median processing time. The single-threshold baseline had 21.23% character error, 52.25% word error, 45.45% exact category matching, and 82.8 ms median processing time on the same generated inputs. Clear fixtures had 0.27% character error. These measurements describe this synthetic dataset.

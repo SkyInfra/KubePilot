@@ -31,6 +31,7 @@ import {
   clock,
   label,
   value,
+  type MetricHistory,
   type Recovery,
   type Sample,
   type Snapshot,
@@ -203,40 +204,97 @@ export function Topology({
   );
 }
 
+const instruments = {
+  cpu: { name: "CPU", unit: "mCPU", color: "var(--blue)" },
+  memory: { name: "Memory", unit: "MiB", color: "var(--cyan)" },
+  requests: { name: "Request rate", unit: "req/s", color: "var(--blue)" },
+  error_rate: { name: "Error rate", unit: "%", color: "var(--critical)" },
+  p95_latency: {
+    name: "P95 gateway latency",
+    unit: "ms",
+    color: "var(--orange)",
+  },
+};
+
 function ResourceChart({ data }: { data: Sample[] }) {
-  const [windowSize, setWindowSize] = useState(30);
-  const series = data
-    .slice(-windowSize)
-    .map((item) => ({ ...item, time: clock(item.recorded_at) }));
+  const [minutes, setMinutes] = useState(15);
+  const [metric, setMetric] = useState<keyof typeof instruments>("cpu");
+  const history = useQuery({
+    queryKey: ["metric-history", minutes],
+    queryFn: () => api<MetricHistory>(`metric-history?minutes=${minutes}`),
+    refetchInterval: 30_000,
+  });
+  const native = metric === "cpu" || metric === "memory";
+  const fromPrometheus = history.data?.points.some(
+    (row) => row[metric] != null,
+  );
+  const series = fromPrometheus
+    ? (history.data?.points ?? []).map((row) => ({
+        ...row,
+        time: Date.parse(row.recorded_at),
+        measurement: row[metric],
+      }))
+    : native
+      ? data.slice(-Math.ceil((minutes * 60) / 5)).map((row) => ({
+          ...row,
+          time: Date.parse(row.recorded_at),
+          measurement: row[metric],
+        }))
+      : [];
+  const instrument = instruments[metric];
+  const latest = [...series].reverse().find((row) => row.measurement != null);
   return (
     <Card
       title="Resource utilization"
-      description="Measured CPU and memory across lab workloads"
+      description={
+        fromPrometheus
+          ? "Prometheus history · dedicated Kubernetes lab"
+          : native
+            ? "Recent Kubernetes Metrics API observations"
+            : "Instrumented storefront gateway · Prometheus history"
+      }
       action={
-        <select
-          aria-label="Utilization time range"
-          value={windowSize}
-          onChange={(e) => setWindowSize(Number(e.target.value))}
-        >
-          <option value={30}>Last 30 samples</option>
-          <option value={60}>Last 60 samples</option>
-        </select>
+        <div className="toolbar">
+          <select
+            aria-label="Metric"
+            value={metric}
+            onChange={(event) =>
+              setMetric(event.target.value as keyof typeof instruments)
+            }
+          >
+            {Object.entries(instruments).map(([key, item]) => (
+              <option key={key} value={key}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Utilization time range"
+            value={minutes}
+            onChange={(event) => setMinutes(Number(event.target.value))}
+          >
+            <option value={15}>15 min</option>
+            <option value={30}>30 min</option>
+            <option value={60}>1 hour</option>
+            <option value={180}>3 hours</option>
+          </select>
+        </div>
       }
     >
-      <div className="chart-legend">
+      <div className="chart-legend" aria-live="polite">
         <span>
-          <i className="blue" />
-          CPU · mCPU
+          {instrument.name} · {instrument.unit}
         </span>
-        <span>
-          <i className="cyan" />
-          Memory · MiB
-        </span>
+        {latest?.measurement != null && (
+          <strong>
+            {latest.measurement.toLocaleString()} {instrument.unit}
+          </strong>
+        )}
       </div>
-      {series.some((p) => p.cpu !== null || p.memory !== null) ? (
+      {latest ? (
         <div className="chart">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={series} margin={{ left: -15, right: 16, top: 12 }}>
+            <AreaChart data={series} margin={{ left: 0, right: 16, top: 12 }}>
               <CartesianGrid
                 stroke="var(--border)"
                 vertical={false}
@@ -244,47 +302,35 @@ function ResourceChart({ data }: { data: Sample[] }) {
               />
               <XAxis
                 dataKey="time"
-                minTickGap={28}
+                type="number"
+                domain={["dataMin", "dataMax"]}
+                minTickGap={32}
+                tickFormatter={(point) => clock(new Date(point).toISOString())}
                 tick={{ fill: "var(--secondary)", fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
               />
               <YAxis
-                yAxisId="cpu"
-                tick={{ fill: "var(--secondary)", fontSize: 11 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                yAxisId="memory"
-                orientation="right"
                 tick={{ fill: "var(--secondary)", fontSize: 11 }}
                 axisLine={false}
                 tickLine={false}
               />
               <ChartTooltip
+                labelFormatter={(point) =>
+                  clock(new Date(Number(point)).toISOString())
+                }
                 contentStyle={{
                   background: "var(--surface)",
                   borderColor: "var(--border)",
                 }}
               />
               <Area
-                name="Memory (MiB)"
-                yAxisId="memory"
-                type="monotone"
-                dataKey="memory"
-                stroke="var(--cyan)"
-                fill="var(--cyan)"
-                fillOpacity={0.08}
-                isAnimationActive={false}
-              />
-              <Area
-                name="CPU (mCPU)"
-                yAxisId="cpu"
-                type="monotone"
-                dataKey="cpu"
-                stroke="var(--blue)"
-                fill="var(--blue)"
+                name={instrument.name}
+                unit={` ${instrument.unit}`}
+                type="linear"
+                dataKey="measurement"
+                stroke={instrument.color}
+                fill={instrument.color}
                 fillOpacity={0.12}
                 isAnimationActive={false}
               />
@@ -293,8 +339,10 @@ function ResourceChart({ data }: { data: Sample[] }) {
         </div>
       ) : (
         <Empty
-          title="Waiting for resource measurements"
-          text="CPU and memory will appear when the Kubernetes Metrics API has samples."
+          title={
+            history.isLoading ? "Loading metric history" : "Metric unavailable"
+          }
+          text="The selected time range has no measurements for this metric."
         />
       )}
     </Card>

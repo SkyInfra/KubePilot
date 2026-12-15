@@ -48,7 +48,9 @@ class Kubernetes:
     def snapshot(self):
         ns = settings.NAMESPACE
         call = {"_request_timeout": 4}
-        deployments = self.apps.list_namespaced_deployment(ns, **call).items
+        deployments = self.apps.list_namespaced_deployment(
+            ns, label_selector="kubepilot.io/lab=true", **call
+        ).items
         pods = self.core.list_namespaced_pod(ns, **call).items
         services = self.core.list_namespaced_service(ns, **call).items
         events = self.core.list_namespaced_event(ns, limit=100, **call).items

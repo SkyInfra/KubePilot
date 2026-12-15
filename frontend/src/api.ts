@@ -140,7 +140,26 @@ export type Knowledge = {
     dependencies: { consumer: string; provider: string }[];
   };
 };
+export type MetricHistory = {
+  status: "available" | "partial" | "unavailable";
+  unavailable: string[];
+  points: (Sample & {
+    requests: number | null;
+    error_rate: number | null;
+    p95_latency: number | null;
+  })[];
+};
+
 export type Vision = {
+  raw_text: string;
+  preprocessing: string;
+  elapsed_ms: number;
+  findings: {
+    reason: string;
+    workload: string | null;
+    readiness: string | null;
+    evidence: string;
+  }[];
   text: string;
   processed: string;
   width: number;

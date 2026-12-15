@@ -16,7 +16,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from infra.generate import DEPENDENCIES
 
-from . import config
+from . import config, prometheus
 from .agents import Operations
 from .kube import Kubernetes
 from .recovery import EXPERIMENTS
@@ -90,6 +90,11 @@ def operations(request: Request) -> Operations:
 @app.get("/api/snapshot")
 def snapshot(request: Request):
     return operations(request).snapshot
+
+
+@app.get("/api/metric-history")
+def metric_history(minutes: Literal["15", "30", "60", "180"] = "15"):
+    return prometheus.history(int(minutes))
 
 
 @app.websocket("/api/events")
