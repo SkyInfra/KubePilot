@@ -6,12 +6,12 @@ The official GitHub repository and local checkout started empty. The live lab an
 | --- | --- |
 | 1. Environment and repository | Inspected local ARM64 host, dependencies, ports, and Kubernetes contexts. Installed approved runtimes and project dependencies. |
 | 2. Kubernetes lab | Dedicated Minikube Docker profile, namespace, Metrics Server, eight ready deployments, scoped service account and Role. |
-| 3. Backend and monitoring | FastAPI, SQLite persistence, live metrics and events, instrumented gateway counters and WebSocket snapshots. |
+| 3. Backend and monitoring | FastAPI, SQLite, WebSockets, Prometheus pod history and instrumented gateway rates, errors and latency. |
 | 4. Classical AI | BFS, DFS, IDS, UCS, A*, dependency traversal and recorded comparable execution traces. |
 | 5. Reasoning | Fixed SWI-Prolog queries, recursive dependency inference, Python forward and backward chaining. |
-| 6. Recovery | Payment and Redis replica reconciliation and eight bounded outage or resource scenarios, with dry runs, approval, restricted automatic mode, audit, cooldown, cleanup and readiness verification. |
-| 7. Optimization | Hill Climbing, seeded Genetic Algorithm and CSP with MRV and forward checking. |
-| 8. Visual diagnostics | Tesseract, OpenCV, boxes and confidence, extraction, redaction, reasoning and live correlation. |
+| 6. Recovery | Replica recovery, eight bounded chaos scenarios, and verified payment/checkout image, resource, configuration and rolling replacement plans. |
+| 7. Optimization | Hill Climbing, seeded Genetic Algorithm and CSP on reference or live-derived demands, with simulated placement and before/after utilization. |
+| 8. Visual diagnostics | Ranked OpenCV/Tesseract preprocessing, raw/normalized views, zoom and bounds, structured findings and measured OCR quality. |
 | 9. Frontend | All ten screen routes and operational workflows, shared Tailwind theme and dark Racing Orange identity. |
 | 10. Integration | Live Kubernetes metrics, real storefront, controlled payment outage and approved restoration, browser interactions and OCR. |
 | 11. Testing and evaluation | Python tests, browser and frontend checks, repeatable experiment scripts, generated local screenshots, CI configuration and academic guide. |
@@ -24,9 +24,8 @@ All eight bounded fault scenarios produced the expected live evidence and comple
 
 The three labeled synthetic terminal OCR fixtures produced zero character and word errors and recognized all three expected labels in the recorded run. Broader screenshot layouts and noisy images still require a representative evaluation corpus.
 
-## Remaining development
+## Demonstration readiness and remaining work
 
-- Extend recovery beyond replica restoration, and integrate live capacity and broader availability constraints into recovery execution.
-- Extend monitoring with Prometheus, historical retention, UI-managed thresholds, observed dependency evidence, node conditions and traffic baselining.
-- Extend benchmark inputs and repeated live comparison trials. Search peak Python allocations are available through the isolated benchmark. Paired comparisons and OCR evaluation can be recorded into Performance Reports.
-- Broaden OCR formats, redaction coverage and labeled evaluation.
+The invalid-image experiment detected payment drift in 1.004 s. Native Kubernetes kept one available replica during the eight-second observation window with the invalid declared image. The approved image restore verified in 1.034 s. The ordered configuration rollout verified payment and checkout in 2.085 s after approval. The emergency stop was re-enabled after the scoped tests.
+
+The expanded OCR benchmark uses 33 labeled synthetic fixtures. See [experiment methodology](docs/experiments.md), [demonstration guide](docs/DEMONSTRATION_GUIDE.md), and [requirement audit](docs/COMPLETION_AUDIT.md). Remaining work includes cluster-wide recovery feasibility, a live rollback failure trial, observed network edges and traffic baselining, representative real-world OCR samples, and the other partial items in the audit.

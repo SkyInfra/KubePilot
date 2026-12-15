@@ -162,3 +162,37 @@ test("communicates loading and disconnected errors", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByText("Monitoring unavailable")).toBeVisible();
 });
+
+test("live-demand placement and scoped rollout preview", async ({ page }) => {
+  await page.goto("/");
+  await navigate(page, "Resource Optimization");
+  await page
+    .getByRole("combobox", { name: "Placement input" })
+    .selectOption("live");
+  await page.getByRole("button", { name: "Run optimization" }).click();
+  await expect(
+    page.getByText("Declared lab requests and observed usage"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Worker capacity" }),
+  ).toBeVisible();
+  await page
+    .getByRole("slider", { name: "Select optimization step" })
+    .fill("4");
+  await expect(page.getByText("Generation 4", { exact: true })).toBeVisible();
+
+  await navigate(page, "Autonomous Recovery");
+  await page
+    .getByRole("combobox", { name: "Deployment recovery action" })
+    .selectOption("reschedule");
+  await page.getByRole("button", { name: "Preview rollout" }).click();
+  await expect(
+    page.getByRole("cell", { name: "Replace pod through rolling update" }),
+  ).toBeVisible();
+  const live = await (await page.request.get("/api/recovery")).json();
+  if (live.stopped) {
+    await expect(
+      page.getByRole("button", { name: "Approve rollout" }),
+    ).toBeDisabled();
+  }
+});

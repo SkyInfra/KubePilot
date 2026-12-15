@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TemplateRecovery } from "./template-recovery";
 import { Download, ShieldCheck, UploadCloud } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -283,6 +284,12 @@ export function ControlsPage({
             <Empty title="No experiment in progress" />
           )}
         </Card>
+      )}
+      {!chaos && (
+        <TemplateRecovery
+          state={state.data}
+          connected={data.connection === "live"}
+        />
       )}
       {!chaos && (
         <div className="dashboard-grid">

@@ -8,6 +8,7 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.utils.quantity import parse_quantity
 
 from . import config as settings
+from .template_recovery import FIELD_GROUPS, ROLLOUT_MARKER, TARGETS, DeploymentState
 
 
 def quantity(value, multiplier):
@@ -276,4 +277,100 @@ class Kubernetes:
         return (
             deployment.spec.replicas == replicas
             and (deployment.status.ready_replicas or 0) == replicas
+        )
+
+    def deployment_for_template(self, target):
+        if self.context != settings.NAMESPACE or target not in TARGETS:
+            raise ValueError("Rollouts are restricted to approved lab Deployments.")
+        deployment = self.apps.read_namespaced_deployment(
+            target, settings.NAMESPACE, _request_timeout=4
+        )
+        metadata = deployment.metadata
+        template = deployment.spec.template
+        labels = metadata.labels or {}
+        if (
+            metadata.name != target
+            or metadata.namespace != settings.NAMESPACE
+            or labels.get("kubepilot.io/lab") != "true"
+            or labels.get("app") != target
+            or deployment.spec.replicas != 1
+            or len(template.spec.containers) != 1
+            or template.spec.containers[0].name != target
+        ):
+            raise ValueError("The rollout target does not match the isolated lab identity.")
+        return deployment
+
+    def read_template_state(self, deployment):
+        metadata = deployment.metadata
+        template = deployment.spec.template
+        serialized = self.apps.api_client.sanitize_for_serialization(template.spec.containers[0])
+        fields = {key: serialized.get(key) for key in FIELD_GROUPS["configuration"]}
+        return DeploymentState(
+            metadata.uid,
+            metadata.generation,
+            metadata.resource_version,
+            fields,
+            template.metadata.annotations or {},
+        )
+
+    def template_state(self, target):
+        return self.read_template_state(self.deployment_for_template(target))
+
+    def patch_template(self, target, expected, fields, marker, *, dry_run=False):
+        for attempt in range(3):
+            observed = self.template_state(target)
+            if observed.uid != expected.uid or observed.generation != expected.generation:
+                raise ValueError("Deployment changed. Preview again before applying.")
+            patch = [
+                {
+                    "op": "test",
+                    "path": "/metadata/resourceVersion",
+                    "value": observed.resource_version,
+                }
+            ]
+            for field, value in fields.items():
+                if field not in FIELD_GROUPS["configuration"]:
+                    raise ValueError("Field outside the lab configuration allowlist.")
+                path = f"/spec/template/spec/containers/0/{field}"
+                if value is not None:
+                    patch.append({"op": "add", "path": path, "value": value})
+                elif observed.fields[field] is not None:
+                    patch.append({"op": "remove", "path": path})
+            if marker is not None:
+                path = f"/spec/template/metadata/annotations/{ROLLOUT_MARKER.replace('/', '~1')}"
+                if not observed.annotations and marker:
+                    patch.append(
+                        {
+                            "op": "add",
+                            "path": "/spec/template/metadata/annotations",
+                            "value": {ROLLOUT_MARKER: marker},
+                        }
+                    )
+                elif marker:
+                    patch.append({"op": "add", "path": path, "value": marker})
+                elif ROLLOUT_MARKER in observed.annotations:
+                    patch.append({"op": "remove", "path": path})
+            try:
+                result = self.apps.patch_namespaced_deployment(
+                    target,
+                    settings.NAMESPACE,
+                    patch,
+                    dry_run="All" if dry_run else None,
+                    _content_type="application/json-patch+json",
+                    _request_timeout=5,
+                )
+                return self.read_template_state(result)
+            except ApiException as error:
+                if error.status != 409 or attempt == 2:
+                    raise RuntimeError("Kubernetes rejected the rollout patch.") from error
+
+    def rollout_ready(self, target, applied):
+        deployment = self.deployment_for_template(target)
+        status = deployment.status
+        return (
+            deployment.metadata.uid == applied.uid
+            and deployment.metadata.generation == applied.generation
+            and (status.observed_generation or 0) >= applied.generation
+            and status.updated_replicas == status.ready_replicas == status.available_replicas == 1
+            and status.replicas == 1
         )

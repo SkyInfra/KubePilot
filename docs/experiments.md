@@ -27,7 +27,7 @@ The Chaos screen includes payment, Redis, and combined outages plus dedicated wo
 
 The payment comparison uses two bounded runs of the same scale-to-zero outage. The native arm observes the Kubernetes controller for an eight-second window before scheduled KubePilot cleanup restores the declared baseline. The KubePilot arm uses explicit approval and readiness verification. Timings include polling and scheduling latency. The native run cannot measure spontaneous time to recovery when the desired count is zero.
 
-The OCR evaluation computes character and word error rates with edit distance and signal precision and recall against labeled synthetic terminal fixtures. Fixtures and output are written beside the report. Its scope is the three represented Kubernetes labels.
+The OCR evaluation computes character and word error rates with edit distance and signal precision and recall against labeled synthetic terminal fixtures. Fixtures and output are written beside the report. The revised corpus adds Docker, CI, monitoring, cloud, and healthy control cases.
 
 ## AI lab coverage
 
@@ -59,4 +59,4 @@ Placement chromosomes assign each replica to a synthetic worker. Fitness rewards
 .venv/bin/python -m kubepilot.evaluation artifacts/ocr-evaluation-v2 --record-db sqlite:///artifacts/live.sqlite3
 ```
 
-The evaluation renders 33 labeled synthetic screenshots from 11 text cases across clear, light, and compact low-contrast styles. It includes clean terminal controls, Kubernetes status tables, Docker failures, CI failures, and monitoring alerts. The evaluator compares raw redacted OCR with each transcript and evaluates extracted categories separately. The recorded run had 0.41% character error, 2.70% word error, 100% exact category matching, and 270.9 ms median processing time. The single-threshold baseline had 21.23% character error, 52.25% word error, 45.45% exact category matching, and 82.8 ms median processing time on the same generated inputs. Clear fixtures had 0.27% character error. These measurements describe this synthetic dataset.
+The evaluation renders 33 labeled synthetic screenshots from 11 text cases across clear, light, and compact low-contrast styles. It includes clean terminal controls, Kubernetes status tables, Docker failures, CI failures, and monitoring alerts. The evaluator compares raw redacted OCR with each transcript and evaluates extracted categories separately. The recorded run had 0.41% character error, 2.70% word error, 100% exact category matching, and 267.5 ms median processing time. The single-threshold baseline had 21.23% character error, 52.25% word error, 45.45% exact category matching, and 81.7 ms median processing time on the same generated inputs. Clear fixtures had 0.27% character error. These measurements describe this synthetic dataset.

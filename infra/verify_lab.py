@@ -9,10 +9,10 @@ from urllib.request import Request, urlopen
 BASE = "http://127.0.0.1:8000/api/"
 
 
-def call(route, payload=None):
+def call(route, payload=None, *, timeout=38):
     data = json.dumps(payload).encode() if payload is not None else None
     request = Request(BASE + route, data=data, headers={"Content-Type": "application/json"})
-    with urlopen(request, timeout=38) as response:
+    with urlopen(request, timeout=timeout) as response:
         return json.load(response)
 
 

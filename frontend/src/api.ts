@@ -94,6 +94,7 @@ export type Search = {
   }[];
 };
 export type Audit = {
+  plan_id?: string;
   id: number;
   recorded_at: string;
   target: string;
@@ -107,7 +108,15 @@ export type Recovery = {
   audit: Audit[];
   pending: { target: string; due: number; state: string }[];
 };
+export type NodeUsage = {
+  node: string;
+  cpu: number;
+  memory: number;
+  cpu_capacity: number;
+  memory_capacity: number;
+};
 export type Placement = {
+  usage: NodeUsage[];
   placement: number[];
   cost: number;
   duration_ms: number;
@@ -117,12 +126,16 @@ export type Placement = {
     placement: number[];
     fitness: number;
     average?: number;
+    feasible_average?: number | null;
+    feasible_share?: number;
     population?: number[];
     neighbors?: [number, number[]][];
     accepted?: number[];
   }[];
 };
 export type Optimization = {
+  initial_usage: NodeUsage[];
+  input_source: string;
   initial: number[];
   initial_cost: number;
   seed: number;

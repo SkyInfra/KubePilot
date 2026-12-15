@@ -13,6 +13,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip as ChartTooltip,
   XAxis,
@@ -114,6 +115,21 @@ export function SearchLab() {
             <option value={550}>1×</option>
             <option value={275}>2×</option>
           </select>
+          {result && (
+            <label>
+              Trace position
+              <input
+                type="range"
+                min={0}
+                max={result.trace.length - 1}
+                value={step}
+                onChange={(event) => {
+                  setStep(Number(event.target.value));
+                  setPlay(false);
+                }}
+              />
+            </label>
+          )}
         </div>
         {query.isFetching && <Skeleton />}
         {query.error && <Empty title={query.error.message} error />}
@@ -154,6 +170,7 @@ export function SearchLab() {
                   <button
                     key={i}
                     className={`trace-node ${i === step ? "active" : ""}`}
+                    aria-current={i === step ? "step" : undefined}
                     onClick={() => {
                       setStep(i);
                       setPlay(false);
@@ -263,18 +280,27 @@ export function SearchLab() {
 }
 
 function Inference({ proof }: { proof: Proof }) {
-  return (
-    <li>
+  const outcome = (
+    <>
       <Badge tone={proof.proven ? "purple" : "info"}>
         {proof.proven ? "Supported" : "Unproven"}
       </Badge>
       <strong>{label(proof.goal)}</strong> <small>{proof.source}</small>
-      {proof.children.length > 0 && (
-        <ul>
-          {proof.children.map((child) => (
-            <Inference key={child.goal} proof={child} />
-          ))}
-        </ul>
+    </>
+  );
+  return (
+    <li>
+      {proof.children.length ? (
+        <details open>
+          <summary>{outcome}</summary>
+          <ul>
+            {proof.children.map((child) => (
+              <Inference key={child.goal} proof={child} />
+            ))}
+          </ul>
+        </details>
+      ) : (
+        outcome
       )}
     </li>
   );
@@ -461,29 +487,39 @@ export function KnowledgeBase() {
 
 export function OptimizationLab() {
   const [seed, setSeed] = useState(27);
-  const [runSeed, setRunSeed] = useState<number>();
+  const [profile, setProfile] = useState("reference");
+  const [runConfig, setRunConfig] = useState<{
+    seed: number;
+    profile: string;
+  }>();
+  const [generation, setGeneration] = useState(0);
   const [algorithm, setAlgorithm] = useState<"hill" | "genetic">("genetic");
   const query = useQuery({
-    queryKey: ["optimization", runSeed],
-    enabled: runSeed !== undefined,
-    queryFn: () => api<Optimization>(`optimization?seed=${runSeed}`),
+    queryKey: ["optimization", runConfig],
+    enabled: runConfig !== undefined,
+    queryFn: () =>
+      api<Optimization>(
+        `optimization?seed=${runConfig?.seed}&profile=${runConfig?.profile}`,
+      ),
   });
   const constraints = useQuery({
-    queryKey: ["constraints"],
+    queryKey: ["constraints", profile],
     enabled: false,
     queryFn: () =>
       api<{
         assignment: number[] | null;
         trace: { workload: string; node: string }[];
-      }>("constraints"),
+      }>(`constraints?profile=${profile}`),
   });
   const result = query.data;
   const run = result?.[algorithm];
+  const selected =
+    run?.history[Math.min(generation, Math.max(run.history.length - 1, 0))];
   return (
     <>
       <Card
         title="Placement experiment"
-        description="Simulated multi-node placement with estimated hourly costs."
+        description="Simulated multi-node placement with estimated hourly costs. This experiment creates no Kubernetes changes."
       >
         <div className="toolbar padded">
           <select
@@ -496,6 +532,14 @@ export function OptimizationLab() {
             <option value="genetic">Genetic Algorithm</option>
             <option value="hill">Hill Climbing</option>
           </select>
+          <select
+            aria-label="Placement input"
+            value={profile}
+            onChange={(event) => setProfile(event.target.value)}
+          >
+            <option value="reference">Reference workload</option>
+            <option value="live">Live lab demand</option>
+          </select>
           <label>
             Random seed{" "}
             <input
@@ -507,9 +551,12 @@ export function OptimizationLab() {
           <Button
             kind="primary"
             disabled={query.isFetching}
-            onClick={() =>
-              seed === runSeed ? void query.refetch() : setRunSeed(seed)
-            }
+            onClick={() => {
+              setGeneration(0);
+              if (runConfig?.seed === seed && runConfig.profile === profile)
+                void query.refetch();
+              else setRunConfig({ seed, profile });
+            }}
           >
             Run optimization
           </Button>
@@ -576,8 +623,26 @@ export function OptimizationLab() {
               title="Fitness convergence"
               description={
                 algorithm === "genetic"
-                  ? "Best fitness at each generation"
+                  ? "Best and mean feasible fitness at each generation"
                   : "Fitness after each accepted move"
+              }
+              action={
+                selected && (
+                  <label>
+                    {algorithm === "genetic" ? "Generation" : "Step"}{" "}
+                    {selected.step}
+                    <input
+                      aria-label="Select optimization step"
+                      type="range"
+                      min={0}
+                      max={run.history.length - 1}
+                      value={selected.step}
+                      onChange={(event) =>
+                        setGeneration(Number(event.target.value))
+                      }
+                    />
+                  </label>
+                )
               }
             >
               <div className="chart">
@@ -590,29 +655,88 @@ export function OptimizationLab() {
                       contentStyle={{ background: "var(--surface)" }}
                     />
                     <Line
+                      name="Best fitness"
                       dataKey="fitness"
                       stroke="var(--orange)"
                       strokeWidth={2}
                       isAnimationActive={false}
                     />
+                    {algorithm === "genetic" && (
+                      <Line
+                        name="Mean feasible fitness"
+                        dataKey="feasible_average"
+                        stroke="var(--cyan)"
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    )}
+                    {selected && (
+                      <ReferenceLine
+                        x={selected.step}
+                        stroke="var(--secondary)"
+                        strokeDasharray="4 4"
+                      />
+                    )}
                   </LineChart>
                 </ResponsiveContainer>
               </div>
+              {selected && (
+                <div className="padded">
+                  <Badge tone="brand">
+                    Chromosome · {selected.placement.join(" ")}
+                  </Badge>
+                  {selected.feasible_share != null && (
+                    <p>
+                      {Math.round(selected.feasible_share * 100)}% feasible
+                      candidates
+                    </p>
+                  )}
+                </div>
+              )}
             </Card>
             <Card
               title="Placement comparison"
-              description={`Chromosome · ${run.placement.join(" ")}`}
+              description={result.input_source}
             >
               <Table
-                headings={["Replica", "Initial", "Optimized"]}
+                headings={[
+                  "Replica",
+                  "CPU (mCPU)",
+                  "Memory (MiB)",
+                  "Initial",
+                  "Optimized",
+                ]}
                 rows={result.workloads.map((row, i) => [
                   row.name,
+                  row.cpu,
+                  row.memory,
                   result.nodes[result.initial[i]].name,
                   result.nodes[run.placement[i]].name,
                 ])}
               />
             </Card>
           </div>
+          <Card
+            title="Worker capacity"
+            description="Simulated resource usage before and after placement"
+          >
+            <Table
+              headings={[
+                "Worker",
+                "CPU before",
+                "CPU after",
+                "Memory before",
+                "Memory after",
+              ]}
+              rows={run.usage.map((row, i) => [
+                row.node,
+                `${result.initial_usage[i].cpu} / ${row.cpu_capacity} mCPU`,
+                `${row.cpu} / ${row.cpu_capacity} mCPU`,
+                `${result.initial_usage[i].memory} / ${row.memory_capacity} MiB`,
+                `${row.memory} / ${row.memory_capacity} MiB`,
+              ])}
+            />
+          </Card>
           <Card
             title={
               algorithm === "genetic"

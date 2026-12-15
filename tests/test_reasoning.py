@@ -45,3 +45,26 @@ def test_prolog_recursive_inference_and_backtracking():
     assert {"consumer": "gateway", "provider": "payment"} in response["dependencies"]
     assert {"service": "gateway", "hypothesis": "dependency_outage"} in response["hypotheses"]
     assert {"service": "payment", "hypothesis": "memory_exhaustion"} in response["hypotheses"]
+
+
+def test_live_demand_and_usage_support_the_same_constraint_engine():
+    from kubepilot.optimization import lab_workloads, usage
+
+    workloads = lab_workloads(
+        [
+            {
+                "name": "payment",
+                "baseline": 2,
+                "ready": 2,
+                "cpu": 100.0,
+                "memory": 76.0,
+                "containers": [{"requests": {"cpu": "30m", "memory": "28Mi"}}],
+            }
+        ]
+    )
+    assert len(workloads) == 2 and workloads[0].cpu == 63 and workloads[0].memory == 48
+    placement = solve(workloads, NODES, spread=True)["assignment"]
+    assert not validate(placement, workloads, NODES)
+    assert placement[0] != placement[1]
+    assert sum(row["cpu"] for row in usage(placement, workloads, NODES)) == 126
+    assert sum(row["memory"] for row in usage(placement, workloads, NODES)) == 96

@@ -81,9 +81,12 @@ export function Topology({
     [order, index, playing],
   );
   const nodes: Node[] = workloads.map((w, i) => {
+    const extra = workloads
+      .slice(0, i)
+      .filter((row) => !coordinates[row.name]).length;
     const [x, y] = coordinates[w.name] ?? [
-      (i % 4) * 210,
-      Math.floor(i / 4) * 100,
+      (extra % 4) * 210 + 10,
+      330 + Math.floor(extra / 4) * 110,
     ];
     return {
       id: w.name,
@@ -157,11 +160,20 @@ export function Topology({
             <Badge tone="info">Configured dependencies</Badge>
             <p>Arrows point from each consumer to its configured provider.</p>
             {workload && (
-              <p>
-                <strong>{workload.name}</strong> · {workload.ready} ready ·{" "}
-                {workload.restarts} restarts · CPU{" "}
-                {value(workload.cpu, " mCPU")}
-              </p>
+              <>
+                <p>
+                  <strong>{workload.name}</strong> · {workload.ready} ready ·{" "}
+                  {workload.restarts} restarts
+                </p>
+                <p>
+                  CPU {value(workload.cpu, " mCPU")} · Memory{" "}
+                  {value(workload.memory, " MiB")}
+                </p>
+                <p>
+                  Providers ·{" "}
+                  {workload.depends_on.join(", ") || "None configured"}
+                </p>
+              </>
             )}
           </div>
           <div className="toolbar">

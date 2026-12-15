@@ -11,6 +11,7 @@ from .kube import Kubernetes
 from .recovery import Recovery
 from .search import ALGORITHMS, recovery_search
 from .storage import Storage, now
+from .template_recovery import TemplateRecovery
 
 
 @dataclass
@@ -53,39 +54,59 @@ class RecoveryPlanningAgent:
 
 
 class OptimizationAgent:
-    def run(self, seed):
-        initial = (0, 1, 0, 1, 2, 2, 0)
+    def run(self, seed, observations=None):
+        workloads = (
+            optimization.lab_workloads(observations)
+            if observations is not None
+            else optimization.WORKLOADS
+        )
+        nodes = optimization.NODES
+        initial = (
+            (0, 1, 0, 1, 2, 2, 0)
+            if observations is None
+            else optimization.solve(workloads, nodes, spread=True)["assignment"]
+        )
+        if initial is None:
+            raise ValueError("No feasible starting placement for the observed workloads.")
         start = perf_counter()
-        hill, moves = optimization.hill_climb(initial)
+        hill, moves = optimization.hill_climb(initial, workloads, nodes)
         hill_ms = (perf_counter() - start) * 1_000
         start = perf_counter()
-        genetic, generations = optimization.genetic(initial, seed)
+        genetic, generations = optimization.genetic(initial, seed, workloads=workloads, nodes=nodes)
         return dict(
             initial=initial,
-            nodes=[node.__dict__ for node in optimization.NODES],
-            workloads=[w.__dict__ for w in optimization.WORKLOADS],
-            initial_cost=optimization.estimated_cost(initial),
+            input_source="Declared lab requests and observed usage"
+            if observations is not None
+            else "Reference workload",
+            initial_usage=optimization.usage(initial, workloads, nodes),
+            nodes=[node.__dict__ for node in nodes],
+            workloads=[w.__dict__ for w in workloads],
+            initial_cost=optimization.estimated_cost(initial, nodes),
             hill=dict(
                 placement=hill,
                 history=moves,
                 duration_ms=hill_ms,
-                cost=optimization.estimated_cost(hill),
-                violations=optimization.validate(hill),
+                cost=optimization.estimated_cost(hill, nodes),
+                violations=optimization.validate(hill, workloads, nodes),
+                usage=optimization.usage(hill, workloads, nodes),
             ),
             genetic=dict(
                 placement=genetic,
                 history=generations,
                 duration_ms=(perf_counter() - start) * 1_000,
-                cost=optimization.estimated_cost(genetic),
-                violations=optimization.validate(genetic),
+                cost=optimization.estimated_cost(genetic, nodes),
+                violations=optimization.validate(genetic, workloads, nodes),
+                usage=optimization.usage(genetic, workloads, nodes),
             ),
             seed=seed,
         )
 
 
 class ConstraintValidationAgent:
-    def solve(self):
-        return optimization.solve()
+    def solve(self, observations=None):
+        if observations is None:
+            return optimization.solve()
+        return optimization.solve(optimization.lab_workloads(observations), optimization.NODES)
 
 
 @dataclass
@@ -125,6 +146,7 @@ class Operations:
         self.optimization = OptimizationAgent()
         self.constraints = ConstraintValidationAgent()
         self.recovery = Recovery(store, kube)
+        self.templates = TemplateRecovery(self.recovery)
         self.execution = RecoveryExecutionAgent(self.recovery)
         self.verification = VerificationAgent()
         self.snapshot = self.monitor.observe() if kube is None else None

@@ -697,6 +697,11 @@ th {
 .trace-node small {
   display: block;
 }
+.trace-node {
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
 .trace-node.active {
   border-color: var(--orange);
 }

@@ -118,7 +118,7 @@ def detect(snapshot):
     for workload in snapshot["workloads"]:
         name = workload["name"]
         facts = set(workload["reasons"])
-        if "ErrImagePull" in facts:
+        if facts & {"ErrImagePull", "ErrImageNeverPull", "InvalidImageName"}:
             facts.add("ImagePullBackOff")
         if workload["ready"] < workload["baseline"]:
             facts.add("replica_shortfall")

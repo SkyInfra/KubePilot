@@ -2,7 +2,10 @@
 
 from collections import Counter
 from dataclasses import dataclass
+from math import ceil
 from random import Random
+
+from kubernetes.utils.quantity import parse_quantity
 
 Placement = tuple[int, ...]
 
@@ -76,7 +79,7 @@ def validate(placement: Placement, workloads=WORKLOADS, nodes=NODES) -> list[str
     return violations
 
 
-def solve(workloads=WORKLOADS, nodes=NODES) -> dict:
+def solve(workloads=WORKLOADS, nodes=NODES, *, spread=False) -> dict:
     """Use MRV to choose the next variable and forward-check remaining domains."""
     trace = []
     options = dict(enumerate(domains(workloads, nodes)))
@@ -99,7 +102,11 @@ def solve(workloads=WORKLOADS, nodes=NODES) -> dict:
             placement = tuple(assignment[i] for i in range(len(workloads)))
             return placement if not validate(placement, workloads, nodes) else None
         variable = min(remaining, key=lambda index: len(remaining[index]))
-        for selected in remaining[variable]:
+        values = remaining[variable]
+        if spread:
+            counts = Counter(assignment.values())
+            values = sorted(values, key=lambda node: (counts[node], node))
+        for selected in values:
             assignment[variable] = selected
             pruned = {
                 i: tuple(n for n in values if fits(i, n))
@@ -122,23 +129,77 @@ def solve(workloads=WORKLOADS, nodes=NODES) -> dict:
     return {"assignment": result, "domains": options, "trace": trace}
 
 
-def estimated_cost(placement: Placement) -> float:
-    return round(sum(NODES[i].hourly for i in set(placement)), 4)
+def lab_workloads(rows):
+    """Build simulated replica demands from declared requests and observed headroom."""
+    workloads = []
+    for row in rows:
+        replicas = row["baseline"]
+        if replicas <= 0:
+            continue
+        if replicas > 8 or len(workloads) + replicas > 20:
+            raise ValueError("Observed placement is limited to 20 sandbox replicas.")
+        requests = [container["requests"] for container in row["containers"]]
+        cpu = sum(parse_quantity(item.get("cpu", "0")) * 1000 for item in requests)
+        memory = sum(parse_quantity(item.get("memory", "0")) for item in requests) / 1048576
+        ready = max(1, row["ready"])
+        cpu = ceil(max(cpu, (row.get("cpu") or 0) / ready * 1.25))
+        memory = ceil(max(memory, (row.get("memory") or 0) / ready * 1.25))
+        if not cpu or not memory:
+            raise ValueError(f"Resource demand unavailable for {row['name']}.")
+        allowed = (0, 1) if row["name"] == "redis" else ()
+        workloads.extend(
+            Workload(row["name"], cpu, memory, allowed, replicas) for _ in range(replicas)
+        )
+    if not workloads:
+        raise ValueError("Live workload requests are unavailable.")
+    return tuple(workloads)
 
 
-def fitness(placement: Placement) -> float:
-    violations = validate(placement)
+def usage(placement, workloads=WORKLOADS, nodes=NODES):
+    return [
+        {
+            "node": node.name,
+            "cpu": sum(
+                w.cpu for w, selected in zip(workloads, placement, strict=True) if selected == index
+            ),
+            "memory": sum(
+                w.memory
+                for w, selected in zip(workloads, placement, strict=True)
+                if selected == index
+            ),
+            "cpu_capacity": node.cpu,
+            "memory_capacity": node.memory,
+        }
+        for index, node in enumerate(nodes)
+    ]
+
+
+def estimated_cost(placement: Placement, nodes=NODES) -> float:
+    return round(sum(nodes[i].hourly for i in set(placement)), 4)
+
+
+def fitness(placement: Placement, workloads=WORKLOADS, nodes=NODES) -> float:
+    violations = validate(placement, workloads, nodes)
     if violations:
         return -100.0 * len(violations)
-    return round(1.0 - estimated_cost(placement), 4)
+    peak = max(
+        (
+            max(row["cpu"] / row["cpu_capacity"], row["memory"] / row["memory_capacity"])
+            for row in usage(placement, workloads, nodes)
+        ),
+        default=0.0,
+    )
+    return round(1.0 - estimated_cost(placement, nodes) - 0.04 * peak, 6)
 
 
-def hill_climb(initial: Placement) -> tuple[Placement, list[dict]]:
-    if validate(initial):
+def hill_climb(
+    initial: Placement, workloads=WORKLOADS, nodes=NODES
+) -> tuple[Placement, list[dict]]:
+    if validate(initial, workloads, nodes):
         raise ValueError("Initial placement violates constraints")
     current = initial
     history = []
-    options = domains(WORKLOADS, NODES)
+    options = domains(workloads, nodes)
     for step in range(61):
         neighbors = [
             current[:i] + (node,) + current[i + 1 :]
@@ -146,13 +207,16 @@ def hill_climb(initial: Placement) -> tuple[Placement, list[dict]]:
             for node in values
             if current[i] != node
         ]
-        scores = sorted(((fitness(candidate), candidate) for candidate in neighbors), reverse=True)
-        winner = scores[0] if scores and scores[0][0] > fitness(current) else None
+        scores = sorted(
+            ((fitness(candidate, workloads, nodes), candidate) for candidate in neighbors),
+            reverse=True,
+        )
+        winner = scores[0] if scores and scores[0][0] > fitness(current, workloads, nodes) else None
         history.append(
             dict(
                 step=step,
                 placement=current,
-                fitness=fitness(current),
+                fitness=fitness(current, workloads, nodes),
                 accepted=winner[1] if winner else None,
                 neighbors=scores,
             )
@@ -163,18 +227,27 @@ def hill_climb(initial: Placement) -> tuple[Placement, list[dict]]:
     return current, history
 
 
-def genetic(initial: Placement, seed: int, generations: int = 36) -> tuple[Placement, list[dict]]:
-    if validate(initial) or generations < 1:
+def genetic(
+    initial: Placement, seed: int, generations: int = 36, workloads=WORKLOADS, nodes=NODES
+) -> tuple[Placement, list[dict]]:
+    if validate(initial, workloads, nodes) or generations < 1 or not initial:
         raise ValueError("Invalid initial placement or generation count")
     rng = Random(seed)
-    options = domains(WORKLOADS, NODES)
+
+    def score(candidate):
+        return fitness(candidate, workloads, nodes)
+
+    options = domains(workloads, nodes)
     population = [initial] + [tuple(rng.choice(values) for values in options) for _ in range(23)]
     history = []
     for generation in range(generations + 1):
-        ranked = sorted(population, key=fitness, reverse=True)
-        scores = [fitness(candidate) for candidate in ranked]
+        ranked = sorted(population, key=score, reverse=True)
+        scores = [score(candidate) for candidate in ranked]
+        feasible = [number for number in scores if number >= 0]
         history.append(
             dict(
+                feasible_share=len(feasible) / len(ranked),
+                feasible_average=round(sum(feasible) / len(feasible), 5) if feasible else None,
                 step=generation,
                 placement=ranked[0],
                 fitness=scores[0],
@@ -187,9 +260,9 @@ def genetic(initial: Placement, seed: int, generations: int = 36) -> tuple[Place
         # Preserve the best two and fill the remaining slots with tournament offspring.
         population = ranked[:2]
         while len(population) < len(ranked):
-            left = max(rng.sample(ranked, 3), key=fitness)
-            right = max(rng.sample(ranked, 3), key=fitness)
-            split = rng.randrange(1, len(options))
+            left = max(rng.sample(ranked, 3), key=score)
+            right = max(rng.sample(ranked, 3), key=score)
+            split = rng.randrange(1, len(options)) if len(options) > 1 else 1
             child = left[:split] + right[split:]
             population.append(
                 tuple(

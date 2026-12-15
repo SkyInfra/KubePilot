@@ -16,14 +16,14 @@ Once dependencies are installed, start the dashboard with `npm --prefix frontend
 
 | Capability | Status |
 | --- | --- |
-| Infrastructure discovery, monitoring, topology, incident analysis | Running against the dedicated Kubernetes namespace with Metrics Server and gateway counters |
+| Infrastructure discovery, monitoring, topology, incident analysis | Dedicated Kubernetes namespace with Metrics Server, Prometheus history, and instrumented gateway rates and latency |
 | Classical search, impact traversal, expert reasoning, Prolog, CSP, optimization | Executable algorithms and recorded traces |
-| Recovery and chaos lab | Labeled payment and Redis recovery and eight bounded lab scenarios, with dry runs, approval, cleanup, audit, and readiness verification |
-| Visual diagnostics | Real Tesseract OCR with image preprocessing, word boxes, confidence, best-effort redaction, and rule-based classification |
+| Recovery and chaos lab | Replica recovery, approved payment and checkout rollouts, and eight bounded lab scenarios with audit and verification |
+| Visual diagnostics | Ranked Tesseract preprocessing, zoomable word boxes, original and normalized text, structured findings, and best-effort redaction |
 | Dashboard and reports | Ten screens, recent SQLite observations, measured experiment data, CSV and JSON exports |
-| Pending | Additional recovery action types and broader live capacity constraints, Prometheus, broader OCR evaluation, and the remaining items in the development record |
+| Pending | Broader live capacity and availability constraints, real-world OCR coverage, repeated recovery trials, and the limitations in the completion audit |
 
-See [development status](DEVELOPMENT_STATUS.md) for milestone evidence and remaining requirements, [architecture](docs/architecture.md) for the operating model, and [experiments and lab coverage](docs/experiments.md) for the demonstration.
+See the [demonstration guide](docs/DEMONSTRATION_GUIDE.md), [AI lab traceability](docs/AI_LAB_TRACEABILITY.md), [completion audit](docs/COMPLETION_AUDIT.md), and [development status](DEVELOPMENT_STATUS.md). The [architecture](docs/architecture.md) and [experiment notes](docs/experiments.md) describe the operating model and measurements.
 
 ## Verification
 

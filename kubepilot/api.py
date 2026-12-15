@@ -140,9 +140,14 @@ def knowledge(request: Request):
 
 
 @app.get("/api/optimization")
-def optimize(request: Request, seed: int = 27):
+def optimize(request: Request, seed: int = 27, profile: Literal["reference", "live"] = "reference"):
     ops = operations(request)
-    result = ops.optimization.run(seed)
+    try:
+        result = ops.optimization.run(
+            seed, ops.snapshot["workloads"] if profile == "live" else None
+        )
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
     ops.store.add(
         "optimization",
         {
@@ -156,14 +161,28 @@ def optimize(request: Request, seed: int = 27):
 
 
 @app.get("/api/constraints")
-def constraints(request: Request):
-    return operations(request).constraints.solve()
+def constraints(request: Request, profile: Literal["reference", "live"] = "reference"):
+    ops = operations(request)
+    try:
+        return ops.constraints.solve(ops.snapshot["workloads"] if profile == "live" else None)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
 
 
 class RecoveryInput(BaseModel):
     target: Literal["payment", "redis"]
     approved: bool = False
     dry_run: bool = True
+
+
+class TemplatePreviewInput(BaseModel):
+    action: Literal["image", "resources", "configuration", "reschedule"]
+    targets: list[Literal["payment", "checkout"]] = Field(min_length=1, max_length=2)
+
+
+class TemplateApplyInput(BaseModel):
+    plan_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    approved: bool = False
 
 
 class ExperimentInput(BaseModel):
@@ -198,6 +217,19 @@ def recover(payload: RecoveryInput, request: Request):
     return mutation(
         operations(request).execution.execute, payload.target, payload.approved, payload.dry_run
     )
+
+
+@app.post("/api/recovery/template/preview")
+def preview_template(payload: TemplatePreviewInput, request: Request):
+    try:
+        return mutation(operations(request).templates.preview, payload.action, payload.targets)
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.post("/api/recovery/template/apply")
+def apply_template(payload: TemplateApplyInput, request: Request):
+    return mutation(operations(request).templates.execute, payload.plan_id, payload.approved)
 
 
 @app.post("/api/emergency-stop")

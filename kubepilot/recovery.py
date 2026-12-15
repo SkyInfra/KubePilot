@@ -50,8 +50,10 @@ class Recovery:
         states = {"pending", "cleanup required"} if include_failed else {"pending"}
         return [record for record in latest.values() if record["state"] in states]
 
-    def authorize(self, target, approved, dry_run, automatic=False):
-        if self.kube is None or target not in config.BASELINES:
+    def authorize(self, target, approved, dry_run, automatic=False, *, allowed=None):
+        if self.kube is None or target not in (
+            allowed if allowed is not None else config.BASELINES
+        ):
             raise ValueError("A connected lab and authorized workload are required.")
         if not dry_run and (
             self.stopped
